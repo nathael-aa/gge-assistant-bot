@@ -114,7 +114,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         )
         await interaction.followup.send(msg_success)
 
-    @server_group.command(name="add_player", description="Add a player to the server radar (Limit: 15 followed)")
+    @server_group.command(name="add_player", description="Add a player to the server radar (Limit: 32 followed)")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.autocomplete(player=joueur_autocomplete)
     async def srv_add_player(self, interaction: discord.Interaction, player: str, reason: str = "Player monitoring"):
@@ -163,12 +163,12 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             count_tracked = sum(
                 1 for p_info in data.get("players", {}).values() if guild_id in p_info.get("guild_abonnes", {})
             )
-            if count_tracked >= 15:
+            if count_tracked >= 32:
                 msg_limite = t(
                     langue,
                     "rad_err_srv_limit_player",
                     cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/15` joueurs).",
+                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/32` joueurs).",
                 )
                 return await interaction.followup.send(msg_limite)
 
@@ -223,7 +223,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             await interaction.followup.send(msg_already)
 
-    @server_group.command(name="add_alliance", description="Add an alliance to the server radar (Limit: 3 followed)")
+    @server_group.command(name="add_alliance", description="Add an alliance to the server radar (Limit: 5 followed)")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.autocomplete(alliance_name=alliance_autocomplete)
     async def srv_add_alliance(
@@ -302,12 +302,12 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             count_tracked = sum(
                 1 for a_info in data.get("alliances", {}).values() if guild_id in a_info.get("guild_abonnes", {})
             )
-            if count_tracked >= 3:
+            if count_tracked >= 5:
                 msg_limite = t(
                     langue,
                     "rad_err_srv_limit_alli",
                     cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/3` alliances).",
+                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/5` alliances).",
                 )
                 return await interaction.followup.send(msg_limite)
 
@@ -535,7 +535,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     # ==========================================
     private_group = app_commands.Group(name="private", description="Manage your personal war radar (DMs)")
 
-    @private_group.command(name="add_player", description="Add a player to your personal radar (Limit: 25 followed)")
+    @private_group.command(name="add_player", description="Add a player to your personal radar (Limit: 16 followed)")
     @app_commands.checks.cooldown(1, 2.0, key=lambda i: i.user.id)
     @app_commands.autocomplete(player=joueur_autocomplete)
     @app_commands.describe(reason="Reason for surveillance")
@@ -580,12 +580,12 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             count_tracked = sum(
                 1 for p_info in data.get("players", {}).values() if user_id in p_info.get("abonnes", {})
             )
-            if count_tracked >= 25:
+            if count_tracked >= 16:
                 msg = t(
                     langue,
                     "rad_err_limit_player",
                     cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Suivi maximal `{count_tracked}/25` joueurs.",
+                    defaut=f"{e_nocheck} **Limite atteinte** : Suivi maximal `{count_tracked}/16` joueurs.",
                 )
                 return await interaction.followup.send(msg)
 

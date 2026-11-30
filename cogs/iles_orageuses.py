@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 import traceback
 import urllib.parse
 from datetime import datetime
@@ -355,6 +356,7 @@ class IlesOrageusesCog(commands.Cog):
         self.clr_joueur_dernier = discord.Color.from_rgb(192, 214, 228)
         self.api_base = "https://api.gge-tracker.com/api/v1/"
         self.active_alerts = []
+        self._last_edit_by_channel: dict[int, float] = {}
 
     storm_group = app_commands.Group(name="storm", description="Commands for the Storm Islands event")
 
@@ -389,6 +391,39 @@ class IlesOrageusesCog(commands.Cog):
                     await asyncio.sleep(1.0)
                     continue
                 raise
+
+    async def _edit_with_retry(self, message: discord.Message, embed: discord.Embed) -> bool:
+        """Édite un message en respectant la limite Discord (5 PATCH / 5s par salon).
+
+        Retourne False uniquement si le message/salon n'est plus accessible (Forbidden/NotFound).
+        """
+        channel_id = message.channel.id
+        wait = 1.2 - (time.monotonic() - self._last_edit_by_channel.get(channel_id, 0.0))
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+        for attempt in range(2):
+            try:
+                await message.edit(embed=embed)
+                return True
+            except (discord.Forbidden, discord.NotFound):
+                return False
+            except (aiohttp.ClientOSError, ConnectionResetError, TimeoutError) as e:
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+                    continue
+                logger.warning(
+                    f"⚠️ [Storms Alerts] Réseau/Timeout édition message {message.id} (salon {channel_id}) : {_fmt_net_err(e)}"
+                )
+                return True
+            except Exception as e:
+                logger.warning(
+                    f"⚠️ [Storms Alerts] Erreur édition message {message.id} (salon {channel_id}) : {_fmt_net_err(e)}"
+                )
+                return True
+            finally:
+                self._last_edit_by_channel[channel_id] = time.monotonic()
+        return True
 
     # -------------------------------------------
     # 🔍 COMMANDES DE RECHERCHE ET CLASSEMENT
@@ -1869,6 +1904,8 @@ class IlesOrageusesCog(commands.Cog):
             # 🔄 MISE À JOUR DES ANCIENS MESSAGES
             # ==========================================
             alerts_to_keep = []
+            edits_by_channel: dict[int, list[tuple[dict, discord.Embed, bool]]] = {}
+
             for alert in self.active_alerts:
                 status = alert.get("status", "pending")
                 ts = alert["ts"]
@@ -1903,11 +1940,7 @@ class IlesOrageusesCog(commands.Cog):
                         defaut=f"**{alert['res_nom']}** is now available!\n{{e_compass}} Coords: `{alert['x']}:{alert['y']}`",
                     ).format(**DICT_EMOJIS)
 
-                    try:
-                        await msg.edit(embed=emb)
-                    except Exception:
-                        pass
-                    alerts_to_keep.append(alert)
+                    edits_by_channel.setdefault(msg.channel.id, []).append((alert, emb, True))
                     continue
 
                 if status == "spawned":
@@ -1942,13 +1975,26 @@ class IlesOrageusesCog(commands.Cog):
                             defaut=f"**{alert['res_nom']}** was captured by **{occupier}** (*{alliance}*)!\n{{e_compass}} Coords: `{x}:{y}`",
                         ).format(**DICT_EMOJIS)
 
-                        try:
-                            await msg.edit(embed=emb)
-                        except Exception:
-                            pass
+                        edits_by_channel.setdefault(msg.channel.id, []).append((alert, emb, False))
                     else:
                         if now <= ts + 7200:
                             alerts_to_keep.append(alert)
+
+            if edits_by_channel:
+                edit_sem = asyncio.Semaphore(5)
+
+                async def _process_channel_edits(items: list[tuple[dict, discord.Embed, bool]]) -> list[dict]:
+                    kept = []
+                    async with edit_sem:
+                        for alert_item, emb_item, keep_on_success in items:
+                            still_valid = await self._edit_with_retry(alert_item["message"], embed=emb_item)
+                            if keep_on_success and still_valid:
+                                kept.append(alert_item)
+                    return kept
+
+                results = await asyncio.gather(*(_process_channel_edits(items) for items in edits_by_channel.values()))
+                for kept_alerts in results:
+                    alerts_to_keep.extend(kept_alerts)
 
             self.active_alerts = alerts_to_keep
 
