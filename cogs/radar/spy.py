@@ -12,6 +12,7 @@ import observability as obs
 from utils import (
     CONFIG_DIR,
     DICT_EMOJIS,
+    SUPPORTED_LANGS,
     build_ggetracker_url,
     format_num,
     get_api_headers,
@@ -310,7 +311,7 @@ class RadarSpyMixin:
 
                                 if new_name != old_name:
                                     embeds_locales = {}
-                                    for lg in ["fr", "de", "en"]:
+                                    for lg in SUPPORTED_LANGS:
                                         embed = discord.Embed(
                                             title=t(
                                                 lg,
@@ -364,7 +365,7 @@ class RadarSpyMixin:
 
                                 if new_leader:
                                     embeds_locales = {}
-                                    for lg in ["fr", "de", "en"]:
+                                    for lg in SUPPORTED_LANGS:
                                         embed = discord.Embed(
                                             title=t(
                                                 lg,
@@ -403,7 +404,7 @@ class RadarSpyMixin:
 
                                 if entrees or sorties:
                                     embeds_locales = {}
-                                    for lg in ["fr", "de", "en"]:
+                                    for lg in SUPPORTED_LANGS:
                                         entrees_loc, sorties_loc = [], []
                                         for m in entrees:
                                             entrees_loc.append(
@@ -467,7 +468,7 @@ class RadarSpyMixin:
 
                                 if rangs_changes:
                                     embeds_locales = {}
-                                    for lg in ["fr", "de", "en"]:
+                                    for lg in SUPPORTED_LANGS:
                                         rc_loc = []
                                         for r in rangs_changes:
                                             old_l = get_rank_str(r["old"], lg)
@@ -567,7 +568,7 @@ class RadarSpyMixin:
                                         new_name = p_data.get("player_name", player)
                                         if new_name != player:
                                             embeds_locales = {}
-                                            for lg in ["fr", "de", "en"]:
+                                            for lg in SUPPORTED_LANGS:
                                                 old_t = (
                                                     t(lg, "prof_unknown", defaut="Inconnu")
                                                     if player == "Inconnu"
@@ -624,7 +625,7 @@ class RadarSpyMixin:
                                             changes_detected = True
                                         elif new_alli != old_alli:
                                             embeds_locales = {}
-                                            for lg in ["fr", "de", "en"]:
+                                            for lg in SUPPORTED_LANGS:
                                                 old_t = (
                                                     t(lg, "prof_no_alliance", defaut="Sans alliance")
                                                     if old_alli == "Sans alliance"
@@ -684,7 +685,7 @@ class RadarSpyMixin:
                                             )
                                             sign = "+" if diff > 0 else ""
                                             embeds_locales = {}
-                                            for lg in ["fr", "de", "en"]:
+                                            for lg in SUPPORTED_LANGS:
                                                 embed = discord.Embed(
                                                     title=t(
                                                         lg,
@@ -776,7 +777,7 @@ class RadarSpyMixin:
                                             ts = int(new_dt.timestamp()) if new_dt else 0
                                             for trigger in msgs_trigger:
                                                 embeds_locales = {}
-                                                for lg in ["fr", "de", "en"]:
+                                                for lg in SUPPORTED_LANGS:
                                                     if trigger == "on":
                                                         embed = discord.Embed(
                                                             title=t(
@@ -904,7 +905,7 @@ class RadarSpyMixin:
                                         )
 
                                         embeds_locales = {}
-                                        for lg in ["fr", "de", "en"]:
+                                        for lg in SUPPORTED_LANGS:
                                             embed = discord.Embed(
                                                 title=t(
                                                     lg, "rad_spy_p_pos_title", defaut=f"{e_warning} ALERTE DÉMÉNAGEMENT"

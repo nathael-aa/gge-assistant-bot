@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -54,7 +55,18 @@ def gh_warning(rel_path: str, msg: str) -> None:
     print(f"::warning file={rel_path}::{msg}")
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Validate locale JSON files against locales/en.json.")
+    parser.add_argument(
+        "--sort",
+        action="store_true",
+        help="Trie locales/en.json par ordre alphabétique avant de lancer la validation.",
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
     source_path = LOCALES_DIR / f"{SOURCE_LOCALE}.json"
     if not source_path.exists():
         print(f"::error::Fichier source introuvable: {source_path}")
@@ -66,6 +78,18 @@ def main() -> int:
         for err in en_errors:
             gh_error(source_rel, err)
         return 1
+
+    if args.sort:
+        sorted_en = dict(sorted(en_data.items()))
+        if list(en_data.keys()) != list(sorted_en.keys()):
+            source_path.write_text(
+                json.dumps(sorted_en, indent=4, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            en_data = sorted_en
+            print(f"[{SOURCE_LOCALE.upper()}] {source_rel} trié par ordre alphabétique ({len(en_data)} clés).")
+        else:
+            print(f"[{SOURCE_LOCALE.upper()}] {source_rel} est déjà trié.")
 
     has_errors = False
     en_placeholders: dict[str, set[str]] = {}

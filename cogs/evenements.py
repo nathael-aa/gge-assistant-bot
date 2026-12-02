@@ -11,6 +11,7 @@ from discord.ext import commands, tasks
 import observability as obs
 from utils import (
     CONFIG_DIR,
+    SUPPORTED_LANGS,
     TRACKER_EVENTS,
     GgeTrackerLinkView,
     PaginationView,
@@ -805,7 +806,7 @@ class EvenementsCog(commands.Cog):
                             diff = score_rival - mon_score
 
                             embeds_locales = {}
-                            for lg in ["fr", "de", "en"]:
+                            for lg in SUPPORTED_LANGS:
                                 event_trad_alert = get_ev_name(event_name, lg)
                                 if diff > 0:
                                     desc = t(

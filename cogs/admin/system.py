@@ -115,20 +115,17 @@ class AdminSystem(commands.Cog):
         # Catégorie 5 : Traductions
         embed.add_field(
             name="🌐 Traductions (i18n)",
-            value="`!i18n_sync` ➔ Scanne le code et met à jour les `.json`.\n"
-            "`!i18n_export [lang]` ➔ Génère un `.csv` pour les traducteurs.",
+            value="`!i18n_check` ➔ Vérifie les clés manquantes dans `en.json` et les traductions.",
             inline=False,
         )
 
         # Catégorie 6 : Code & Emojis
         embed.add_field(
             name="🛠️ Code & Emojis",
-            value="`!emojis_list` ➔ Liste tous les émojis utilisés.\n"
-            "`!replace_raw [old] [new]` ➔ Remplace un texte/émoji dans tout le code.\n"
-            "`!i18n_emojis` ➔ Vérifie et corrige les émojis entre les langues.\n"
-            "`!check_emojis` ➔ Détécteur d'émojis fantômes dans le code.\n"
-            "`!check_bad_emojis` ➔ Détécteur de syntaxe d'émojis cassée.\n"
-            "`!export_app_emojis` ➔ Télécharge tous les émojis dans le dev bot dans le fichier assets.",
+            value="`!emojis_list` ➔ Liste tous les émojis utilisés dans le code.\n"
+            "`!check_emojis` ➔ Détecteur d'émojis fantômes dans le code.\n"
+            "`!check_bad_emojis` ➔ Détecteur de syntaxe d'émojis cassée.\n"
+            "`!export_app_emojis` ➔ Sauvegarde les émojis d'application dans `assets/emojis`.",
             inline=False,
         )
 

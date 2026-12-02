@@ -159,6 +159,8 @@ async def get_api_headers(interaction: discord.Interaction = None, custom_server
 # EMOJIS ET TRADUCTIONS
 # ========================================
 
+SUPPORTED_LANGS: tuple[str, ...] = ("en", "fr", "de", "cs")
+
 try:
     from emojis import DICT_EMOJIS
 except ImportError as e:
