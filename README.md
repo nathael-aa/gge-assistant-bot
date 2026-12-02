@@ -92,6 +92,8 @@
 │   ├── http_tracing.py
 │   ├── recorders.py
 │   └── runtime.py
+├── scripts
+│   └── check_locales.py
 ├── Dockerfile
 ├── LICENSE
 ├── README.md
@@ -104,7 +106,7 @@
 ├── ruff.toml
 └── utils.py
 
-11 directories, 48 files
+12 directories, 49 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
