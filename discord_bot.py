@@ -220,6 +220,15 @@ class WelcomeView(discord.ui.View):
     async def btn_de(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.edit_message(embed=self.get_welcome_embed("de"))
 
+    @discord.ui.button(
+        label="Čeština",
+        emoji=DICT_EMOJIS.get("e_flagczech", "🇨🇿"),
+        style=discord.ButtonStyle.secondary,
+        custom_id="welc_cs",
+    )
+    async def btn_cs(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(embed=self.get_welcome_embed("cs"))
+
 
 # =======================================
 # CLASSE PRINCIPALE

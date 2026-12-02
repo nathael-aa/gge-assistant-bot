@@ -16,7 +16,7 @@ from discord import app_commands
 import observability as obs
 
 logger = logging.getLogger("GGE_Bot")
-BOT_VERSION = "GGE Assistant • Version 1.4.4"
+BOT_VERSION = "GGE Assistant • Version 1.4.5"
 
 # ========================================
 # ⚙️ GESTION DES CHEMINS & DOSSIER
@@ -185,7 +185,8 @@ def charger_langues():
 
 
 def t(langue: str, cle: str, defaut: str = None, **kwargs) -> str:
-    dico_lang = cache_mngr.translations.get(langue, {})
+    langue_key = (langue or "fr").lower()
+    dico_lang = cache_mngr.translations.get(langue_key, {})
     dico_en = cache_mngr.translations.get("en", {})
     dico_fr = cache_mngr.translations.get("fr", {})
 

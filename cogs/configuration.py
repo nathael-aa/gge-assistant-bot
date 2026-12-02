@@ -657,6 +657,7 @@ class ServerSetupWizard(discord.ui.View):
         guild_id = str(self.guild.id)
         os.makedirs(self.servers_dir, exist_ok=True)
         recap = []
+        lbl_disabled = t(self.lang, "wizard_recap_disabled", defaut="Disabled")
 
         # 1. Hub / News / Patchnotes / Alerts (hub_community.json)
         hub_file = self.servers_dir / "hub_community.json"
@@ -681,7 +682,7 @@ class ServerSetupWizard(discord.ui.View):
 
             if self.data["news"]["disabled"]:
                 hub_data["guilds"][guild_id].pop("news", None)
-                recap.append("• **News:** *Désactivé*")
+                recap.append(f"• **News:** *{lbl_disabled}*")
             elif self.data["news"]["channel_id"]:
                 hub_data["guilds"][guild_id]["news"] = {
                     "channel_id": self.data["news"]["channel_id"],
@@ -692,7 +693,7 @@ class ServerSetupWizard(discord.ui.View):
 
             if self.data["patchnotes"]["disabled"]:
                 hub_data["guilds"][guild_id].pop("patchnotes", None)
-                recap.append("• **Patchnotes:** *Désactivé*")
+                recap.append(f"• **Patchnotes:** *{lbl_disabled}*")
             elif self.data["patchnotes"]["channel_id"]:
                 hub_data["guilds"][guild_id]["patchnotes"] = {
                     "channel_id": self.data["patchnotes"]["channel_id"],
@@ -703,7 +704,7 @@ class ServerSetupWizard(discord.ui.View):
 
             if self.data["hub_alerts"]["disabled"]:
                 hub_data["guilds"][guild_id].pop("alerts", None)
-                recap.append("• **Hub Alerts:** *Désactivé*")
+                recap.append(f"• **Hub Alerts:** *{lbl_disabled}*")
             elif self.data["hub_alerts"]["channel_id"]:
                 hub_data["guilds"][guild_id]["alerts"] = {
                     "channel_id": self.data["hub_alerts"]["channel_id"],
@@ -742,7 +743,7 @@ class ServerSetupWizard(discord.ui.View):
             if self.data["calendar"]["disabled"]:
                 cal_data["guilds"][guild_id].pop("channel_id", None)
                 cal_data["guilds"][guild_id].pop("ping_role", None)
-                recap.append("• **Calendar:** *Désactivé*")
+                recap.append(f"• **Calendar:** *{lbl_disabled}*")
             elif self.data["calendar"]["channel_id"]:
                 cal_data["guilds"][guild_id]["channel_id"] = self.data["calendar"]["channel_id"]
                 cal_data["guilds"][guild_id].pop("ping_role", None)
@@ -782,7 +783,7 @@ class ServerSetupWizard(discord.ui.View):
                 if guild_id in storm_data["guilds"]:
                     storm_data["guilds"][guild_id].pop("isle_channel_id", None)
                 if self.module_storm_active:
-                    recap.append("• **Storm Isles:** *Désactivé*")
+                    recap.append(f"• **Storm Isles:** *{lbl_disabled}*")
             elif self.data["isle"]["channel_id"]:
                 storm_data["guilds"][guild_id]["isle_channel_id"] = self.data["isle"]["channel_id"]
                 storm_data["guilds"][guild_id]["isle_ping_role"] = self.format_ping(self.data["isle"]["ping_role"])
@@ -796,7 +797,7 @@ class ServerSetupWizard(discord.ui.View):
                 if guild_id in storm_data["guilds"]:
                     storm_data["guilds"][guild_id].pop("fort_channel_id", None)
                 if self.module_fortress_active:
-                    recap.append("• **Storm Fortresses:** *Désactivé*")
+                    recap.append(f"• **Storm Fortresses:** *{lbl_disabled}*")
             elif self.data["forts"]["channel_id"]:
                 storm_data["guilds"][guild_id]["fort_channel_id"] = self.data["forts"]["channel_id"]
                 storm_data["guilds"][guild_id]["fort_ping_role"] = self.format_ping(self.data["forts"]["ping_role"])
@@ -846,7 +847,7 @@ class ServerSetupWizard(discord.ui.View):
             if self.data["radar"]["disabled"]:
                 radar_data["guild_configs"][guild_id].pop("channel_id", None)
                 radar_data["guild_configs"][guild_id].pop("ping_role", None)
-                recap.append("• **Radar:** *Désactivé*")
+                recap.append(f"• **Radar:** *{lbl_disabled}*")
             elif self.data["radar"]["channel_id"]:
                 radar_data["guild_configs"][guild_id]["channel_id"] = self.data["radar"]["channel_id"]
                 radar_data["guild_configs"][guild_id]["ping_role"] = self.format_ping(self.data["radar"]["ping_role"])
@@ -882,7 +883,7 @@ class ServerSetupWizard(discord.ui.View):
 
             if self.data["shop"]["disabled"]:
                 alerts_data["guilds"][guild_id].pop("channel_id", None)
-                recap.append("• **Shop Offers:** *Désactivé*")
+                recap.append(f"• **Shop Offers:** *{lbl_disabled}*")
             elif self.data["shop"]["channel_id"]:
                 alerts_data["guilds"][guild_id]["channel_id"] = self.data["shop"]["channel_id"]
                 alerts_data["guilds"][guild_id]["legendary"] = self.data["shop"]["profile"]
@@ -894,8 +895,8 @@ class ServerSetupWizard(discord.ui.View):
                 recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`)")
 
                 offers_cog = self.cog.bot.get_cog("OffersCog")
-                if offers_cog and hasattr(offers_cog, "trigger_immediate_scan") and c:
-                    asyncio.create_task(offers_cog.trigger_immediate_scan(c, guild_id, alerts_data["guilds"][guild_id]))
+                if offers_cog and hasattr(offers_cog, "initialize_silent_cache") and c:
+                    asyncio.create_task(offers_cog.initialize_silent_cache(guild_id, alerts_data["guilds"][guild_id]))
 
             if not alerts_data["guilds"][guild_id].get("channel_id"):
                 del alerts_data["guilds"][guild_id]
@@ -1005,6 +1006,7 @@ class ConfigurationCog(commands.Cog):
             app_commands.Choice(name="🇫🇷 Français", value="fr"),
             app_commands.Choice(name="🇬🇧 English", value="en"),
             app_commands.Choice(name="🇩🇪 Deutsch", value="de"),
+            app_commands.Choice(name="🇨🇿 Čeština", value="cs"),
         ]
     )
     @app_commands.autocomplete(server=server_autocomplete)
