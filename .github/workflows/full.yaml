@@ -35,6 +35,9 @@ jobs:
       - name: Ruff check
         run: ruff check --output-format=github .
 
+      - name: Validate locales (i18n)
+        run: python scripts/check_locales.py
+
   dependencies:
     name: Dependency audit
     runs-on: ubuntu-latest
@@ -125,7 +128,7 @@ jobs:
     name: Discord Notification
     runs-on: ubuntu-latest
     needs: [lint, dependencies, docker]
-    if: always()
+    if: always() && github.event_name != 'pull_request'
     steps:
       - name: Send Discord status embed
         env:
