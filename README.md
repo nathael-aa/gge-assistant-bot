@@ -79,6 +79,7 @@
 ├── database
 │   └── schema.sql
 ├── locales
+│   ├── cs.json
 │   ├── de.json
 │   ├── en.json
 │   └── fr.json
@@ -95,6 +96,7 @@
 ├── LICENSE
 ├── README.md
 ├── SECURITY.md
+├── crowdin.yml
 ├── discord_bot.py
 ├── docker-compose.yaml
 ├── emojis.py
@@ -102,7 +104,7 @@
 ├── ruff.toml
 └── utils.py
 
-11 directories, 46 files
+11 directories, 48 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
