@@ -424,10 +424,13 @@ If you encounter any bugs, have feature requests, or need help with the bot:
 - Vote for the bot on [Top.gg](https://top.gg/bot/1472309793065533493)
 - Open an issue in the [Issues tab](../../issues) of this repository.
 - Report security issues privately, as described in [SECURITY.md](SECURITY.md).
+- Read the bot's [Terms of Service](https://gist.github.com/nathael-aa/5f62cd871397fd97807a533742b59d63) and [Privacy Policy](https://gist.github.com/nathael-aa/699f520c8b1946051964d9a88c8a0a10).
 
 ## ⚖️ License and Legal Disclaimer
 
 The source code of GGE Assistant is licensed under the **Apache License 2.0**. See the [LICENSE](LICENSE) file for more details.
+
+Using the bot means accepting its **[Terms of Service](https://gist.github.com/nathael-aa/5f62cd871397fd97807a533742b59d63)** and **[Privacy Policy](https://gist.github.com/nathael-aa/699f520c8b1946051964d9a88c8a0a10)**, which describe what data it collects, how long it is kept and how to have it deleted.
 
 **Third-Party Assets & Copyright:**
 - **Goodgame Empire:** This is an unofficial, community-driven project. It is **not affiliated with, endorsed, sponsored, or approved by Goodgame Studios (Altigi GmbH)**. All game assets, icons, concepts, and trademarks related to Goodgame Empire are the exclusive intellectual property of Goodgame Studios.
