@@ -12,6 +12,7 @@ import observability as obs
 from utils import (
     BOT_VERSION,
     DICT_EMOJIS,
+    GuardedView,
     PaginationView,
     get_api_headers,
     get_server_config,
@@ -981,7 +982,7 @@ class HelpSelect(discord.ui.Select):
         await interaction.response.edit_message(embed=embed, view=self.view)
 
 
-class HelpView(discord.ui.View):
+class HelpView(GuardedView):
     def __init__(self, langue: str):
         super().__init__(timeout=3600)
         self.message = None

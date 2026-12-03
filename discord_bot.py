@@ -23,6 +23,7 @@ import observability as obs
 from cogs.iles_orageuses import load_storm_config, save_storm_config
 from emojis import sync_and_load_emojis
 from utils import (
+    BASE_DATA_PATH,
     BOT_VERSION,
     CONFIG_DIR,
     DICT_EMOJIS,
@@ -31,6 +32,7 @@ from utils import (
     SERVEURS_DIR,
     TOKEN,
     TOPGG_TOKEN,
+    GuardedView,
     async_json_load,
     cache_mngr,
     charger_langues,
@@ -170,7 +172,7 @@ print(
 # =======================================
 # MESSAGE BIENVENUE/TUTOS AU NOUVEAUX SERVEURS
 # =======================================
-class WelcomeView(discord.ui.View):
+class WelcomeView(GuardedView):
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -248,8 +250,8 @@ class WelcomeView(discord.ui.View):
 class GGEAssistantBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
+        # Needed for the owner's "!" prefix commands. The privileged "members" intent is not used anywhere.
         intents.message_content = True
-        intents.members = True
 
         super().__init__(command_prefix="!", intents=intents, help_command=None, chunk_guilds_at_startup=False)
 
@@ -362,6 +364,14 @@ class GGEAssistantBot(commands.Bot):
         # Upload emojis
         # =======================================
         await sync_and_load_emojis(self, auto_upload=True)
+
+        # =======================================
+        # IDs DES COMMANDES (mentions </cmd:id> cliquables)
+        # =======================================
+        try:
+            cache_mngr.command_ids = {cmd.name: cmd.id for cmd in await self.tree.fetch_commands()}
+        except Exception as e:
+            logger.warning(f"⚠️ [Bot] Impossible de récupérer les IDs des commandes : {e}")
 
     # =======================================
     # BOT PRÊT
@@ -640,7 +650,7 @@ class GGEAssistantBot(commands.Bot):
     async def flag_watcher_task(self):
         obs.set_task_name("flag_watcher_task")
         try:
-            flag_path = Path("/app/data/scan.flag")
+            flag_path = BASE_DATA_PATH / "scan.flag"
 
             if flag_path.exists():
                 if not self.scan_flag_detected:
@@ -1441,7 +1451,7 @@ class GGEAssistantBot(commands.Bot):
                         msg = t(
                             langue,
                             f"err_unsupported_{required_module}",
-                            defaut=f"⚠️ La commande `/{cmd_name}` nécessite le module **{nom_module_propre}**, qui n'est pas activé sur le serveur **{serveur}**. Pour plus d'informations, rejoins notre serveur de support avec `/contact`.",
+                            defaut=f"⚠️ La commande `/{cmd_name}` nécessite le module **{nom_module_propre}**, qui n'est pas activé sur le serveur **{serveur}**. Pour plus d'informations, rejoins notre serveur de support avec </support:0>.",
                         )
                         if interaction.response.is_done():
                             await interaction.followup.send(msg, ephemeral=True)
@@ -1470,6 +1480,10 @@ class GGEAssistantBot(commands.Bot):
         if interaction.user.id != MON_ID_DISCORD:
             user_id = interaction.user.id
             now = time.time()
+
+            if len(self._spam_cache) > 1000:
+                # One entry per user ever seen otherwise: keep only users active in the 10 s window.
+                self._spam_cache = {u: ts for u, ts in self._spam_cache.items() if ts and now - ts[-1] < 10}
 
             self._spam_cache[user_id] = [t_stamp for t_stamp in self._spam_cache.get(user_id, []) if now - t_stamp < 10]
             self._spam_cache[user_id].append(now)
@@ -1503,13 +1517,15 @@ class GGEAssistantBot(commands.Bot):
         except Exception:
             pass
 
-        commandes_libres = ["setup", "help", "contact", "changelog"]
+        commandes_libres = ["setup", "help", "support", "vote", "discover", "news"]
 
         if cmd_name not in commandes_libres:
             config_ok = False
-            from utils import cache_mngr
 
             if cache_mngr.users_config and str(interaction.user.id) in cache_mngr.users_config:
+                config_ok = True
+            elif interaction.guild and str(interaction.guild.id) in (cache_mngr.guilds_config or {}):
+                # Members of a configured Discord server use its language and GGE server (get_server_config).
                 config_ok = True
 
             if not config_ok:

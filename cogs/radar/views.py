@@ -5,6 +5,7 @@ import discord
 from utils import (
     DICT_EMOJIS,
     GgeTrackerLinkView,
+    GuardedView,
     build_ggetracker_url,
     load_surveillance_async,
     radar_target_id,
@@ -15,7 +16,7 @@ from utils import (
 logger = logging.getLogger("GGE_Bot")
 
 
-class RadarSettingsView(discord.ui.View):
+class RadarSettingsView(GuardedView):
     def __init__(
         self, p_id: str, entity_id: str, entity_type: str, player_name: str, initial_prefs: dict, langue: str = "fr"
     ):
@@ -136,7 +137,7 @@ class RadarSettingsView(discord.ui.View):
             pass
 
 
-class RadarAllianceSettingsView(discord.ui.View):
+class RadarAllianceSettingsView(GuardedView):
     def __init__(
         self, a_id: str, entity_id: str, entity_type: str, alliance_name: str, initial_prefs: dict, langue: str = "fr"
     ):

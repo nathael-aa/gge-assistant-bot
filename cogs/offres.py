@@ -1,6 +1,5 @@
 import asyncio
 import html
-import json
 import logging
 import os
 
@@ -11,11 +10,13 @@ from discord.ext import commands, tasks
 from utils import (
     CONFIG_DIR,
     DICT_EMOJIS,
-    async_json_dump,
-    async_json_load,
+    GuardedView,
     format_num,
     get_api_headers,
     get_guild_config,
+    get_server_config,
+    load_json_async,
+    save_json_async,
     t,
 )
 
@@ -44,7 +45,7 @@ CAT_COLORS = {
 }
 
 
-class OffersSetupView(discord.ui.View):
+class OffersSetupView(GuardedView):
     def __init__(self, cog, guild_id: str, default_cats: list, alerts_file, base_desc: str, langue: str):
         super().__init__(timeout=300)
         self.cog = cog
@@ -83,14 +84,14 @@ class OffersSetupView(discord.ui.View):
         await interaction.response.edit_message(view=self)
 
     async def confirm_callback(self, interaction: discord.Interaction):
-        data = await async_json_load(self.alerts_file) or {"guilds": {}}
+        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
         if "guilds" not in data:
             data["guilds"] = {}
 
         if self.guild_id in data["guilds"]:
             data["guilds"][self.guild_id]["categories"] = self.selected_cats
             prefs = data["guilds"][self.guild_id]
-            await async_json_dump(self.alerts_file, data, indent=4)
+            await save_json_async(self.alerts_file, data, ensure_ascii=False)
 
             e_check = DICT_EMOJIS.get("e_check", "✅")
             cats_localized = [t(self.langue, f"offres_cat_{v}", defaut=CAT_MAPPING[v][1]) for v in self.selected_cats]
@@ -126,14 +127,6 @@ class OffersCog(commands.Cog):
     async def cog_load(self):
         os.makedirs(self.servers_dir, exist_ok=True)
 
-        for file_path in (self.alerts_file, self.cache_file):
-            if not os.path.exists(file_path):
-                with open(file_path, "w", encoding="utf-8") as f:
-                    if file_path == self.alerts_file:
-                        json.dump({"guilds": {}}, f)
-                    else:
-                        json.dump({}, f)
-
         if not self.offers_tracker_task.is_running():
             self.offers_tracker_task.start()
 
@@ -166,13 +159,12 @@ class OffersCog(commands.Cog):
         profile: app_commands.Choice[str],
         ping_role: discord.Role = None,
     ):
-        _, gge_server = await get_guild_config(interaction)
-        langue = "EN"
+        langue, gge_server = await get_guild_config(interaction)
         guild_id = str(interaction.guild.id)
 
         legendary_level = 950 if profile.value == "legendary" else 0
 
-        data = await async_json_load(self.alerts_file) or {"guilds": {}}
+        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
         if "guilds" not in data:
             data["guilds"] = {}
 
@@ -190,7 +182,7 @@ class OffersCog(commands.Cog):
             "categories": default_cats,
             "ping_role": ping_val,
         }
-        await async_json_dump(self.alerts_file, data, indent=4)
+        await save_json_async(self.alerts_file, data, ensure_ascii=False)
 
         prof_str = "Lvl 70 | LL 950+" if legendary_level == 950 else "Lvl 70 | LL 0"
 
@@ -223,8 +215,9 @@ class OffersCog(commands.Cog):
     @offers_setup.error
     async def offers_setup_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
+            langue, _ = await get_server_config(interaction)
             msg = t(
-                "EN",
+                langue,
                 "cooldown_msg",
                 sec=int(error.retry_after),
                 defaut=f"⏳ Please wait **{int(error.retry_after)}s** before using this command again.",
@@ -233,13 +226,13 @@ class OffersCog(commands.Cog):
 
     @offers_group.command(name="stop", description="Disable the offers tracker for this server.")
     async def offers_stop(self, interaction: discord.Interaction):
-        langue = "EN"
+        langue, _ = await get_server_config(interaction)
         guild_id = str(interaction.guild.id)
-        data = await async_json_load(self.alerts_file) or {"guilds": {}}
+        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
 
         if "guilds" in data and guild_id in data["guilds"]:
             del data["guilds"][guild_id]
-            await async_json_dump(self.alerts_file, data, indent=4)
+            await save_json_async(self.alerts_file, data, ensure_ascii=False)
             msg = t(langue, "offres_stop_success", defaut="🛑 The offers tracker has been disabled on this server.")
             await interaction.response.send_message(msg, ephemeral=True)
         else:
@@ -253,8 +246,7 @@ class OffersCog(commands.Cog):
         cleaned = cleaned.replace("embl?me", "emblème").replace("B?atrice", "Béatrice").replace("?norme", "énorme")
         return html.unescape(cleaned)
 
-    def build_offer_embed(self, offer: dict, category_key: str) -> discord.Embed:
-        langue = "EN"
+    def build_offer_embed(self, offer: dict, category_key: str, langue: str = "en") -> discord.Embed:
         price_raw = offer.get("price", 0)
         curr = offer.get("currencyCode", "EUR")
 
@@ -316,9 +308,8 @@ class OffersCog(commands.Cog):
         return embed
 
     async def send_offers_to_channel(
-        self, channel: discord.TextChannel, embeds: list, cat_key: str, ping_role_val=None
+        self, channel: discord.TextChannel, embeds: list, cat_key: str, ping_role_val=None, langue: str = "en"
     ):
-        langue = "EN"
         cat_emoji, cat_name_en = CAT_MAPPING.get(cat_key, ("🛒", "Offers"))
         cat_name = t(langue, f"offres_cat_{cat_key}", defaut=cat_name_en)
 
@@ -375,7 +366,7 @@ class OffersCog(commands.Cog):
             logger.error(f"❌ [Offers] Init silencieuse impossible pour le serveur {guild_id} : {e}")
             return
 
-        cache = await async_json_load(self.cache_file) or {}
+        cache = await load_json_async(self.cache_file, {}, "load_offers_cache")
         param_key = f"70_{leg}"
         if param_key not in cache:
             cache[param_key] = {}
@@ -398,7 +389,7 @@ class OffersCog(commands.Cog):
                 cache_modified = True
 
         if cache_modified:
-            await async_json_dump(self.cache_file, cache)
+            await save_json_async(self.cache_file, cache, ensure_ascii=False)
 
     @tasks.loop(hours=12)
     async def offers_tracker_task(self):
@@ -406,16 +397,13 @@ class OffersCog(commands.Cog):
         if not os.path.exists(self.alerts_file):
             return
 
-        try:
-            raw_configs = await async_json_load(self.alerts_file)
-            configs = raw_configs.get("guilds", {}) if raw_configs else {}
-        except FileNotFoundError:
-            return
+        raw_configs = await load_json_async(self.alerts_file, {}, "load_offers_alerts")
+        configs = raw_configs.get("guilds", {}) if raw_configs else {}
 
         if not configs:
             return
 
-        cache = await async_json_load(self.cache_file) or {}
+        cache = await load_json_async(self.cache_file, {}, "load_offers_cache")
 
         groups = {0: [], 950: []}
         for guild_id, prefs in configs.items():
@@ -472,11 +460,19 @@ class OffersCog(commands.Cog):
 
                     for guild_id, prefs in guilds:
                         if cat_key in prefs.get("categories", []):
-                            c_id = prefs["channel_id"]
-                            cat_embeds = [self.build_offer_embed(o, cat_key) for o in new_offers]
+                            # /server-setup keeps the guild entry but drops channel_id when the shop step is disabled.
+                            c_id = prefs.get("channel_id")
+                            if not c_id:
+                                continue
+                            langue = prefs.get("lang", "en")
+                            cat_embeds = [self.build_offer_embed(o, cat_key, langue) for o in new_offers]
 
                             if c_id not in channel_deliveries:
-                                channel_deliveries[c_id] = {"categories": {}, "ping_role": prefs.get("ping_role")}
+                                channel_deliveries[c_id] = {
+                                    "categories": {},
+                                    "ping_role": prefs.get("ping_role"),
+                                    "langue": langue,
+                                }
                             channel_deliveries[c_id]["categories"][cat_key] = cat_embeds
 
             # Délai entre les envois vers différents salons pour éviter de surcharger l'API Discord
@@ -487,7 +483,7 @@ class OffersCog(commands.Cog):
                         continue
 
                     for cat_key, embeds in data["categories"].items():
-                        await self.send_offers_to_channel(channel, embeds, cat_key, data["ping_role"])
+                        await self.send_offers_to_channel(channel, embeds, cat_key, data["ping_role"], data["langue"])
                         await asyncio.sleep(2.0)  # Pause entre les catégories d'un même salon
 
                 except discord.Forbidden:
@@ -500,7 +496,7 @@ class OffersCog(commands.Cog):
             await asyncio.sleep(2)
 
         if cache_modified:
-            await async_json_dump(self.cache_file, cache)
+            await save_json_async(self.cache_file, cache, ensure_ascii=False)
 
     @offers_tracker_task.before_loop
     async def before_tracker(self):

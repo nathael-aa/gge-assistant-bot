@@ -13,6 +13,7 @@ import observability as obs
 from utils import (
     CONFIG_DIR,
     async_json_load,
+    cache_mngr,
     save_maintenance_async,
     t,
     write_text_atomic,
@@ -39,6 +40,7 @@ class AdminSystem(commands.Cog):
         msg = await ctx.send(msg_start)
         try:
             synced = await self.bot.tree.sync()
+            cache_mngr.command_ids = {cmd.name: cmd.id for cmd in synced}
             msg_success = t(
                 self.admin_lang,
                 "admin_sync_success",
@@ -307,6 +309,10 @@ class AdminSystem(commands.Cog):
 
         import asyncio
 
+        if ctx.guild is not None:
+            # Logs hold user and server IDs: never post them in a server channel.
+            return await ctx.send("🔒 `!log` ne fonctionne qu'en message privé avec le bot.")
+
         requested_date = requested_date.lower()
         aujourd_hui = datetime.now().strftime("%Y-%m-%d")
         logs_dir = os.path.join(os.getcwd(), "logs", "general")
@@ -335,6 +341,8 @@ class AdminSystem(commands.Cog):
 
         try:
             log_data = await asyncio.to_thread(_read_bytes_sync, file_path)
+            # Bot uploads are capped at 10 MB: keep the most recent part of a bigger log.
+            log_data = log_data[-9_500_000:]
 
             fichier_virtuel = io.BytesIO(log_data)
             fichier_discord = discord.File(fp=fichier_virtuel, filename=f"GGE_Logs_{target_date}.txt")

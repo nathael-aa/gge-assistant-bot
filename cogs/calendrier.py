@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import json
 import logging
 import re
 import traceback
@@ -17,13 +16,18 @@ from utils import (
     EVENT_MAPPING,
     SERVEURS_DIR,
     TRACKER_EVENTS,
+    GuardedView,
     alliance_autocomplete,
+    async_json_dump,
+    async_json_load,
     generer_rapport_alliance_embed,
+    get_file_lock,
     get_guild_config,
     get_server_config,
+    load_json_async,
+    save_json_async,
     setup_embed_footer,
     t,
-    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -31,7 +35,7 @@ logger = logging.getLogger("GGE_Bot")
 CALENDRIER_FILE = SERVEURS_DIR / "calendrier.json"
 
 
-class CalendarNavView(discord.ui.View):
+class CalendarNavView(GuardedView):
     def __init__(self, embeds_dict, current_page, langue="fr", timeout=3600):
         super().__init__(timeout=timeout)
         self.embeds = embeds_dict
@@ -112,22 +116,15 @@ def generate_event_id(event_key, ts_start):
 
 
 async def load_calendrier_async():
-    if not CALENDRIER_FILE.exists():
-        return {"guilds": {}, "notified": []}
-    try:
-        with open(CALENDRIER_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-            if "guilds" not in data:
-                return {"guilds": {}, "notified": data.get("notified", [])}
-            return data
-    except Exception as e:
-        logger.error(f"❌ [Calendar] Erreur de lecture du fichier calendrier.json : {e}")
-        return {"guilds": {}, "notified": []}
+    data = await load_json_async(CALENDRIER_FILE, {}, "load_calendrier")
+    data.setdefault("guilds", {})
+    data.setdefault("notified", [])
+    return data
 
 
 async def save_calendrier_async(data):
     try:
-        write_text_atomic(CALENDRIER_FILE, json.dumps(data, indent=2, ensure_ascii=False))
+        await save_json_async(CALENDRIER_FILE, data, indent=2, ensure_ascii=False)
     except Exception as e:
         logger.error(f"❌ [Calendar] Erreur d'écriture du fichier calendrier.json : {e}")
 
@@ -865,11 +862,16 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
         if modifie:
             # Reload before writing: sending alerts and reports takes a while, and an admin may have run
             # /calendar setup, track or stop meanwhile. Only apply what this run changed.
-            fresh = await load_calendrier_async()
-            for gid in removed_guilds:
-                fresh.get("guilds", {}).pop(gid, None)
-            fresh["notified"] = list(dict.fromkeys(fresh.get("notified", []) + notified))[-500:]
-            await save_calendrier_async(fresh)
+            # The lock is held over the whole read-modify-write so no command save can land in between.
+            try:
+                async with get_file_lock(CALENDRIER_FILE):
+                    fresh = await async_json_load(CALENDRIER_FILE) if CALENDRIER_FILE.exists() else {}
+                    for gid in removed_guilds:
+                        fresh.get("guilds", {}).pop(gid, None)
+                    fresh["notified"] = list(dict.fromkeys(fresh.get("notified", []) + notified))[-500:]
+                    await async_json_dump(CALENDRIER_FILE, fresh, indent=2)
+            except Exception as e:
+                logger.error(f"❌ [Calendar] Erreur de sauvegarde des notifications : {e}")
 
     @check_newshub_calendar_task.before_loop
     async def before_check_newshub_calendar_task(self):

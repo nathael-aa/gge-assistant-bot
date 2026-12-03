@@ -1,7 +1,5 @@
 import asyncio
-import json
 import logging
-import os
 import time
 import traceback
 import urllib.parse
@@ -18,6 +16,7 @@ from emojis import DICT_EMOJIS
 from utils import (
     CONFIG_DIR,
     GgeTrackerLinkView,
+    GuardedView,
     PaginationView,
     add_ggetracker_button,
     build_ggetracker_url,
@@ -26,6 +25,7 @@ from utils import (
     get_server_config,
     joueur_autocomplete,
     load_dungeons_async,
+    load_json_async,
     prompt_vote_if_lucky,
     save_dungeons_async,
     setup_embed_footer,
@@ -42,7 +42,7 @@ def _fmt_net_err(exc: Exception) -> str:
     return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
-class FortressActionView(discord.ui.View):
+class FortressActionView(GuardedView):
     def __init__(
         self, cog: "ForteressesCog", user_id: str, cibles: list, joueur: str, serveur: str, langue: str = "fr"
     ):
@@ -123,6 +123,8 @@ class FortressActionView(discord.ui.View):
             return await interaction.response.send_message(msg_wait, ephemeral=True)
 
         self._is_processing = True
+        if len(self.cog._last_user_relaunch) > 1000:
+            self.cog._last_user_relaunch = {u: ts for u, ts in self.cog._last_user_relaunch.items() if now - ts < 5.0}
         self.cog._last_user_relaunch[self.user_id] = now
         self.btn_relaunch.disabled = True
         try:
@@ -868,14 +870,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             if not sessions:
                 return
 
-            users_data = {}
-            path_users = CONFIG_DIR / "users.json"
-            if os.path.exists(path_users):
-                try:
-                    with open(path_users, encoding="utf-8") as f:
-                        users_data = json.load(f)
-                except Exception:
-                    pass
+            users_data = await load_json_async(CONFIG_DIR / "users.json", {}, "load_users_dungeons")
 
             maintenant = discord.utils.utcnow()
             sessions_modifiees = False

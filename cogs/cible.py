@@ -1,8 +1,8 @@
 import asyncio
-import json
 import logging
 import math
 import random
+import time
 import urllib.parse
 from datetime import datetime
 
@@ -13,9 +13,9 @@ from discord.ext import commands
 import observability as obs
 import utils
 from utils import (
-    BASE_DATA_PATH,
     CONFIG_DIR,
     DICT_EMOJIS,
+    GuardedView,
     alliance_autocomplete,
     format_num,
     get_api_headers,
@@ -24,10 +24,11 @@ from utils import (
     prompt_vote_if_lucky,
     setup_embed_footer,
     t,
-    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
+
+RERUN_COOLDOWN = 20.0  # seconds between two "Rerun scan" clicks of the same user
 
 
 # =======================================================
@@ -178,7 +179,7 @@ class CycleButton(discord.ui.Button):
         await self.wizard.update_view(interaction)
 
 
-class TargetWizard(discord.ui.View):
+class TargetWizard(GuardedView):
     def __init__(self, user_id, langue="en", current_config=None):
         super().__init__(timeout=600)
         self.user_id = user_id
@@ -411,7 +412,7 @@ class TargetWizard(discord.ui.View):
 
             async def finish_cb(i):
                 self.step = 8
-                self.save_config(interaction=i)
+                await self.save_config(interaction=i)
                 await self.update_view(i)
 
             b_finish.callback = finish_cb
@@ -451,15 +452,14 @@ class TargetWizard(discord.ui.View):
             await interaction.response.edit_message(content=None, embed=embed, view=self)
             self.message = interaction.message
 
-    def save_config(self, interaction: discord.Interaction = None):
+    async def save_config(self, interaction: discord.Interaction = None):
         path_users = CONFIG_DIR / "target.json"
         try:
-            data = {}
-            if path_users.exists():
-                with open(path_users, encoding="utf-8") as f:
-                    data = json.load(f)
-            data.setdefault(self.user_id, {})["custom_rules"] = self.config
-            write_text_atomic(path_users, json.dumps(data, indent=2, ensure_ascii=False))
+            # One lock over the read-modify-write: two users saving at once both keep their filters.
+            async with utils.get_file_lock(path_users):
+                data = await utils.async_json_load(path_users) if path_users.exists() else {}
+                data.setdefault(self.user_id, {})["custom_rules"] = self.config
+                await utils.async_json_dump(path_users, data, indent=2, ensure_ascii=False)
             utils.clear_config_cache()
 
             if interaction and interaction.guild:
@@ -534,7 +534,7 @@ class TargetWizard(discord.ui.View):
         return embed
 
 
-class CiblePaginationView(discord.ui.View):
+class CiblePaginationView(GuardedView):
     def __init__(self, cog, attacker, sort_by, target_alliance, embeds, langue="en", owner_id=None):
         super().__init__(timeout=3600)
         self.cog = cog
@@ -568,6 +568,8 @@ class CiblePaginationView(discord.ui.View):
                 pass
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if not await super().interaction_check(interaction):
+            return False
         if self.owner_id is not None and interaction.user.id != self.owner_id:
             msg_err = t(self.langue, "target_err_not_yours", defaut="❌ This radar scan is not yours.")
             await interaction.response.send_message(msg_err, ephemeral=True)
@@ -596,6 +598,21 @@ class CiblePaginationView(discord.ui.View):
 
     @discord.ui.button(style=discord.ButtonStyle.primary, custom_id="cible_rerun")
     async def btn_rerun(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # A rerun costs ~15 API calls: rate it per user, across every scan message the user has open.
+        now = time.monotonic()
+        wait = RERUN_COOLDOWN - (now - self.cog._last_rerun.get(interaction.user.id, -RERUN_COOLDOWN))
+        if wait > 0:
+            msg = t(
+                self.langue,
+                "target_err_rerun_cooldown",
+                seconds=math.ceil(wait),
+                defaut="{e_hourglass} Please wait {seconds}s before launching a new scan.",
+            )
+            return await interaction.response.send_message(msg, ephemeral=True)
+        if len(self.cog._last_rerun) > 1000:
+            self.cog._last_rerun = {u: ts for u, ts in self.cog._last_rerun.items() if now - ts < RERUN_COOLDOWN}
+        self.cog._last_rerun[interaction.user.id] = now
+
         for item in self.children:
             item.disabled = True
 
@@ -611,17 +628,11 @@ class CibleCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.clr_cible = discord.Color.from_rgb(183, 0, 0)
+        self._last_rerun: dict[int, float] = {}
 
-    def get_target_rules(self, user_id):
-        path_users = CONFIG_DIR / "target.json"
-        if path_users.exists():
-            try:
-                with open(path_users, encoding="utf-8") as f:
-                    data = json.load(f)
-                    return data.get(str(user_id), {}).get("custom_rules", None)
-            except Exception:
-                pass
-        return None
+    async def get_target_rules(self, user_id):
+        data = await utils.load_json_async(CONFIG_DIR / "target.json", {}, "load_target_rules")
+        return data.get(str(user_id), {}).get("custom_rules", None)
 
     target_group = app_commands.Group(name="target", description="Search engine to find specific targets on the map")
 
@@ -630,7 +641,7 @@ class CibleCog(commands.Cog):
     async def target_setup(self, interaction: discord.Interaction):
         langue, _ = await get_server_config(interaction)
         user_id = str(interaction.user.id)
-        current_rules = self.get_target_rules(user_id)
+        current_rules = await self.get_target_rules(user_id)
 
         wizard = TargetWizard(user_id, langue, current_rules)
         await wizard.start(interaction)
@@ -643,7 +654,7 @@ class CibleCog(commands.Cog):
         langue, _ = await get_server_config(interaction)
         user_id = str(interaction.user.id)
 
-        user_rules = self.get_target_rules(user_id)
+        user_rules = await self.get_target_rules(user_id)
 
         if not user_rules:
             wizard = TargetWizard(user_id, langue)
@@ -671,7 +682,7 @@ class CibleCog(commands.Cog):
         langue, serveur = await get_server_config(interaction)
 
         user_id = str(interaction.user.id)
-        user_rules = self.get_target_rules(user_id) or {}
+        user_rules = await self.get_target_rules(user_id) or {}
 
         config = {
             "lvl_min": user_rules.get("lvl_min", -1),
@@ -799,19 +810,8 @@ class CibleCog(commands.Cog):
         if target_alliance:
             params["alliance"] = target_alliance
 
-        mots_interdits_mur, alliances_mur_alerte = (
-            ["repos", "deuil", "hospitalisé", "rest", "hospital", "mourning", "ruhe", "krankenhaus"],
-            [],
-        )
-        try:
-            fichier_murs = BASE_DATA_PATH / "murs_scans" / serveur / "murs_alliances.json"
-            if fichier_murs.exists():
-                with open(fichier_murs, encoding="utf-8") as f:
-                    for aname_json, desc in json.load(f).items():
-                        if any(mot in str(desc).lower() for mot in mots_interdits_mur):
-                            alliances_mur_alerte.append("".join(c for c in str(aname_json).lower() if c.isalnum()))
-        except Exception:
-            pass
+        # Alliances whose name announces a rest / mourning / hospital period get a warning on the target.
+        mots_interdits_mur = ["repos", "deuil", "hospitalisé", "rest", "hospital", "mourning", "ruhe", "krankenhaus"]
 
         total_pages = 10
 
@@ -933,10 +933,7 @@ class CibleCog(commands.Cog):
                         ):
                             return None
 
-                        alli_clean = "".join(c for c in t_alli.lower() if c.isalnum())
-                        has_wall_warning = alli_clean in alliances_mur_alerte or any(
-                            mot in str(t_alli).lower() for mot in mots_interdits_mur
-                        )
+                        has_wall_warning = any(mot in str(t_alli).lower() for mot in mots_interdits_mur)
 
                         return {
                             "name": t_name,

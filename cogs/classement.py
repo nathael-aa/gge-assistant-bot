@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import urllib.parse
 
@@ -10,12 +9,13 @@ from discord.ext import commands
 import observability as obs
 from utils import (
     BRACKETS,
-    CONFIG_DIR,
     DICT_EMOJIS,
     EVENT_IDS,
+    GuardedView,
     alliance_autocomplete,
     get_server_config,
     joueur_autocomplete,
+    load_configuration_async,
     setup_embed_footer,
     t,
 )
@@ -78,7 +78,7 @@ class RankJumpModal(discord.ui.Modal):
         await self.parent_view.navigate_to_rank(interaction, target_rank, force_refresh=False)
 
 
-class LiveRankingView(discord.ui.View):
+class LiveRankingView(GuardedView):
     def __init__(
         self,
         cog: "ClassementCog",
@@ -499,7 +499,7 @@ class ClassementCog(commands.Cog):
 
         return {"return_code": "-1", "_err_kind": last_err_kind}
 
-    def get_serveur_api(self, serveur_local: str) -> str | None:
+    async def get_serveur_api(self, serveur_local: str) -> str | None:
         from utils import FLYDEV_MAPPING
 
         serveur_lower = serveur_local.lower()
@@ -507,16 +507,10 @@ class ClassementCog(commands.Cog):
         if serveur_lower in FLYDEV_MAPPING:
             return FLYDEV_MAPPING[serveur_lower]
 
-        cache_file = CONFIG_DIR / "servers_cache.json"
-        if cache_file.exists():
-            try:
-                with open(cache_file, encoding="utf-8") as f:
-                    data = json.load(f).get("servers_info", {})
-                    for srv_name, srv_data in data.items():
-                        if srv_name.lower() == serveur_lower:
-                            return srv_data.get("api_name", serveur_local)
-            except Exception as e:
-                self.logger.error(f"❌ [Classement] Erreur lecture servers_cache.json : {e}")
+        data = (await load_configuration_async()).get("servers_info", {})
+        for srv_name, srv_data in data.items():
+            if srv_name.lower() == serveur_lower:
+                return srv_data.get("api_name", serveur_local)
 
         return serveur_local
 
@@ -995,7 +989,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
             event_id = EVENT_IDS.get(statistic, 1)
 
             STAT_MAP = {
@@ -1168,7 +1162,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
             event_id = EVENT_IDS.get(evenement, 30 if evenement == "berimond" else 44)
 
             EVENT_MAP = {
@@ -1339,7 +1333,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
             event_id = EVENT_IDS.get(evenement, 80)
 
             EVENT_MAP = {
@@ -1474,7 +1468,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
 
             if evenement == "realms_current":
                 event_id = 62
@@ -1609,7 +1603,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
             event_id = EVENT_IDS.get(evenement, 53)
 
             EVENT_MAP = {
@@ -1769,7 +1763,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
             event_id = EVENT_IDS.get(evenement, 60)
 
             EVENT_MAP = {
@@ -1941,7 +1935,7 @@ class ClassementCog(commands.Cog):
 
         try:
             langue, serveur_local = await get_server_config(interaction)
-            serveur_api = self.get_serveur_api(serveur_local)
+            serveur_api = await self.get_serveur_api(serveur_local)
 
             ALLIANCE_LT_MAP = {
                 "alliance_honor": 10,

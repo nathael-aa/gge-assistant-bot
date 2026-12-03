@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import json
 import logging
 import re
 import traceback
@@ -17,9 +16,10 @@ from utils import (
     SERVEURS_DIR,
     get_guild_config,
     get_server_config,
+    load_json_async,
+    save_json_async,
     setup_embed_footer,
     t,
-    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -29,24 +29,15 @@ MAX_ARTICLE_AGE_DAYS = 14
 
 
 async def load_hub_config():
-    if not HUB_CONFIG_FILE.exists():
-        return {"guilds": {}, "posted_news": []}
-    try:
-        with open(HUB_CONFIG_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-            if "guilds" not in data:
-                data["guilds"] = {}
-            if "posted_news" not in data:
-                data["posted_news"] = []
-            return data
-    except Exception as e:
-        logger.error(f"❌ [Hub] Erreur lecture fichier config hub : {e}")
-        return {"guilds": {}, "posted_news": []}
+    data = await load_json_async(HUB_CONFIG_FILE, {}, "load_hub_config")
+    data.setdefault("guilds", {})
+    data.setdefault("posted_news", [])
+    return data
 
 
 async def save_hub_config(data):
     try:
-        write_text_atomic(HUB_CONFIG_FILE, json.dumps(data, indent=4, ensure_ascii=False))
+        await save_json_async(HUB_CONFIG_FILE, data, ensure_ascii=False)
     except Exception as e:
         logger.error(f"❌ [Hub] Erreur écriture fichier config hub : {e}")
 

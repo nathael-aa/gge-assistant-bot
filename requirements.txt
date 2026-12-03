@@ -1,4 +1,6 @@
 # === REQUIS POUR LE FONCTIONNEMENT (PRODUCTION DOCKER) ===
-discord.py>=2.4.0
-aiohttp>=3.9.0
-beautifulsoup4
+# Versions figées : l'image est reconstruite chaque nuit, une nouvelle version ne doit pas arriver
+# en production sans commit. Dependabot (.github/dependabot.yml) propose les mises à jour.
+discord.py==2.7.1
+aiohttp==3.14.5
+beautifulsoup4==4.15.0

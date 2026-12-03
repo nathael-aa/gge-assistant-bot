@@ -58,6 +58,8 @@ class CacheManager:
         self.blocks = None
         self.file_locks = {}
         self.translations = {}
+        # Slash command name -> Discord id, filled at startup and after !sync (clickable </cmd:id> mentions).
+        self.command_ids = {}
 
     def clear_configs(self):
         self.users_config = None
@@ -250,7 +252,65 @@ def t(langue: str, cle: str, defaut: str = None, **kwargs) -> str:
     if variables_fusionnees:
         texte = re.sub(r"\{(\w+)\}", lambda m: str(variables_fusionnees.get(m.group(1), m.group(0))), str(texte))
 
+    if "</" in texte:
+        texte = _COMMAND_MENTION.sub(_resolve_command_mention, texte)
+
     return texte
+
+
+# Translations write command mentions as </setup:0>; Discord only makes them clickable with the real id.
+_COMMAND_MENTION = re.compile(r"</([\w-]+(?: [\w-]+)*):0>")
+
+
+def _resolve_command_mention(match: re.Match) -> str:
+    name = match.group(1)
+    cmd_id = cache_mngr.command_ids.get(name.split(" ")[0])
+    return f"</{name}:{cmd_id}>" if cmd_id else f"`/{name}`"
+
+
+# ========================================
+# GARDE DES COMPOSANTS (BOUTONS / MENUS)
+# ========================================
+
+
+async def component_allowed(interaction: discord.Interaction) -> bool:
+    """Maintenance mode and global user bans for buttons and selects.
+
+    The command tree check only runs for slash commands, so without this a banned user or anyone during
+    maintenance could still use Refresh / Rerun / pagination buttons on older messages.
+    """
+    if interaction.user.id == MON_ID_DISCORD:
+        return True
+
+    langue, _ = await get_server_config(interaction)
+    if getattr(interaction.client, "maintenance_mode", False):
+        msg = t(
+            langue,
+            "bot_err_maintenance",
+            defaut="🚧 **En cours de maintenance !**\nMes gobelins travaillent pour réactiver l'ensemble des fonctionnalités au plus vite.",
+        )
+    else:
+        user_blocks = (await load_blocks_async()).get("blocked_users", {}).get(str(interaction.user.id), {})
+        if "ALL" not in user_blocks:
+            return True
+        reason = user_blocks["ALL"]
+        msg = t(langue, "bot_err_user_blocked_all", reason=reason, defaut=f"🛑 **Accès refusé** :\n> {reason}")
+
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(msg, ephemeral=True)
+        else:
+            await interaction.response.send_message(msg, ephemeral=True)
+    except discord.HTTPException:
+        pass
+    return False
+
+
+class GuardedView(discord.ui.View):
+    """Base view for every bot view with callbacks: applies `component_allowed` before any click."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await component_allowed(interaction)
 
 
 # ========================================
@@ -258,7 +318,7 @@ def t(langue: str, cle: str, defaut: str = None, **kwargs) -> str:
 # ========================================
 
 
-class PaginationView(discord.ui.View):
+class PaginationView(GuardedView):
     def __init__(self, embeds, timeout=3600):
         super().__init__(timeout=timeout)
         self.embeds = embeds
@@ -310,7 +370,7 @@ class PaginationView(discord.ui.View):
         await interaction.response.edit_message(embed=self.embeds[self.current_page], view=self)
 
 
-class RefreshOnlyView(discord.ui.View):
+class RefreshOnlyView(GuardedView):
     def __init__(self, callback_func, langue="fr", timeout=3600):
         super().__init__(timeout=timeout)
         self.message = None

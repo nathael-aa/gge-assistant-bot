@@ -1,6 +1,4 @@
-import json
 import logging
-import os
 import urllib.parse
 from datetime import datetime
 
@@ -27,6 +25,7 @@ from utils import (
     get_server_config,
     joueur_autocomplete,
     load_configuration_async,
+    load_json_async,
     load_pseudos_async,
     load_rivals_async,
     prompt_vote_if_lucky,
@@ -711,16 +710,8 @@ class EvenementsCog(commands.Cog):
             if not data:
                 return
 
-            path_users = CONFIG_DIR / "users.json"
-            users_lang = {}
-            if os.path.exists(path_users):
-                try:
-                    with open(path_users, encoding="utf-8") as f:
-                        users_data = json.load(f)
-                        for uid, info in users_data.items():
-                            users_lang[uid] = info.get("langue", "fr")
-                except Exception:
-                    pass
+            users_data = await load_json_async(CONFIG_DIR / "users.json", {}, "load_users_rivals")
+            users_lang = {uid: info.get("langue", "fr") for uid, info in users_data.items()}
 
             changes_detected = False
             session = self.bot.session

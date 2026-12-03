@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import os
 
@@ -11,6 +10,7 @@ import observability as obs
 from utils import (
     BASE_DATA_PATH,
     CONFIG_DIR,
+    GuardedView,
     async_json_dump,
     async_json_load,
     clear_config_cache,
@@ -41,31 +41,30 @@ CAT_MAPPING = {
 # ===========================================
 # 💾 USER CONFIGURATION (DMs)
 # ===========================================
-async def load_users_config():
-    path = CONFIG_DIR / "users.json"
-    async with get_file_lock(path):
-        if path.exists():
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Erreur lecture users.json : {e}")
-    return {}
+async def update_user_profile(user_id: str, profile: dict):
+    """Set one profile in users.json, with the read-modify-write under one lock.
 
-
-async def save_users_config(data):
+    Two users running /setup at the same time each keep their profile. Returns the previous profile,
+    or None when users.json is unreadable: nothing is written then, so other profiles are not wiped.
+    """
     path = CONFIG_DIR / "users.json"
     async with get_file_lock(path):
         try:
-            await async_json_dump(path, data, indent=2, ensure_ascii=False)
+            data = await async_json_load(path) if path.exists() else {}
         except Exception as e:
-            logger.error(f"❌ [Configuration] Erreur écriture users.json : {e}")
+            logger.error(f"❌ [Configuration] Erreur lecture users.json : {e}")
+            return None
+        old_profile = data.get(user_id) or {}
+        data[user_id] = profile
+        await async_json_dump(path, data, indent=2, ensure_ascii=False)
+    return old_profile
 
 
 # ===========================================
 # 🛠️ SERVER SETUP WIZARD (UI)
 # ===========================================
-class ServerSetupWizard(discord.ui.View):
-    def __init__(self, cog, interaction: discord.Interaction, lang: str, gge_server: str):
+class ServerSetupWizard(GuardedView):
+    def __init__(self, cog, interaction: discord.Interaction, lang: str, gge_server: str, servers_info: dict):
         super().__init__(timeout=900)
         self.cog = cog
         self.guild = interaction.guild
@@ -94,16 +93,9 @@ class ServerSetupWizard(discord.ui.View):
         self.module_storm_active = False
         self.module_fortress_active = False
 
-        try:
-            cache_file = CONFIG_DIR / "servers_cache.json"
-            if cache_file.exists():
-                with open(cache_file, encoding="utf-8") as f:
-                    servers_info = json.load(f).get("servers_info", {})
-                    srv_data = servers_info.get(self.gge_server, {})
-                    self.module_storm_active = srv_data.get("storm", False)
-                    self.module_fortress_active = srv_data.get("fortress", False)
-        except Exception as e:
-            logger.error(f"❌ [Configuration] Erreur lecture modules pour Wizard : {e}")
+        srv_data = servers_info.get(self.gge_server, {})
+        self.module_storm_active = srv_data.get("storm", False)
+        self.module_fortress_active = srv_data.get("fortress", False)
 
         self.step_keys = ["intro", "news", "patchnotes", "hub_alerts", "calendar"]
         self.steps = [
@@ -880,7 +872,7 @@ class ServerSetupWizard(discord.ui.View):
                 alerts_data["guilds"][guild_id] = {}
 
             alerts_data["guilds"][guild_id]["gge_server"] = self.gge_server
-            alerts_data["guilds"][guild_id]["lang"] = "EN"
+            alerts_data["guilds"][guild_id]["lang"] = self.lang
 
             if self.data["shop"]["disabled"]:
                 alerts_data["guilds"][guild_id].pop("channel_id", None)
@@ -1033,10 +1025,16 @@ class ConfigurationCog(commands.Cog):
             return await interaction.followup.send(msg_erreur)
 
         user_id = str(interaction.user.id)
-        data = await load_users_config()
-        old_profile = data.get(user_id) or {}
-        data[user_id] = {"nom_discord": interaction.user.name, "langue": language.value, "gge_server": serveur_upper}
-        await save_users_config(data)
+        old_profile = await update_user_profile(
+            user_id, {"nom_discord": interaction.user.name, "langue": language.value, "gge_server": serveur_upper}
+        )
+        if old_profile is None:
+            msg_err = t(
+                language.value,
+                "config_err_profile_save",
+                defaut="{e_error} Your profile could not be saved right now. Please try again in a few minutes.",
+            )
+            return await interaction.followup.send(msg_err)
         clear_config_cache()
 
         obs.record_guild_event(
@@ -1114,8 +1112,8 @@ class ConfigurationCog(commands.Cog):
             )
 
         new_server = server.upper() if server else None
+        servers_info = (await load_configuration_async()).get("servers_info", {})
         if new_server:
-            servers_info = (await load_configuration_async()).get("servers_info", {})
             if not servers_info.get(new_server, {}).get("enabled", False):
                 langue, _ = await get_server_config(interaction)
                 msg_erreur = t(
@@ -1130,7 +1128,7 @@ class ConfigurationCog(commands.Cog):
         langue, gge_server = await get_guild_config(
             interaction, langue=language.value if language else None, gge_server=new_server, pin=False
         )
-        wizard = ServerSetupWizard(self, interaction, langue, gge_server)
+        wizard = ServerSetupWizard(self, interaction, langue, gge_server, servers_info)
 
         await interaction.response.send_message(
             embed=wizard.get_current_embed(),

@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import traceback
 from datetime import datetime
@@ -11,9 +10,9 @@ from discord.ext import commands
 
 import observability as obs
 from utils import (
-    BASE_DATA_PATH,
     DICT_EMOJIS,
     GgeTrackerLinkView,
+    GuardedView,
     _get_api_timestamp,
     build_ggetracker_url,
     format_num,
@@ -31,7 +30,7 @@ logger = logging.getLogger("GGE_Bot")
 # ===========================================
 # 🎛️ MENU INTERACTIF DES FILTRES JOUEURS
 # ===========================================
-class HistoriqueView(discord.ui.View):
+class HistoriqueView(GuardedView):
     def __init__(self, embeds_dict, interaction: discord.Interaction, langue: str = "fr", tracker_url: str = None):
         super().__init__(timeout=3600)
         self.embeds_dict = embeds_dict
@@ -159,18 +158,6 @@ class JoueursCog(commands.Cog):
         headers = await get_api_headers(custom_server=serveur)
         session = self.bot.session
 
-        local_data = {}
-        try:
-            scan_dir = BASE_DATA_PATH / "server_scans" / serveur
-            if scan_dir.exists():
-                fichiers = list(scan_dir.glob("*.json"))
-                if fichiers:
-                    latest_file = max(fichiers, key=lambda p: p.stat().st_mtime)
-                    with open(latest_file, encoding="utf-8") as f:
-                        local_data = json.load(f)
-        except Exception as e:
-            logger.error(f"❌ [Stats] Erreur lecture fichier scan local : {e}")
-
         api_current = {}
         api_previous = {}
         try:
@@ -189,7 +176,7 @@ class JoueursCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Stats] Erreur API /server/statistics : {e}")
 
-        if not api_current and not local_data:
+        if not api_current:
             err_msg = t(
                 langue,
                 "server_err_no_data",
@@ -203,7 +190,7 @@ class JoueursCog(commands.Cog):
             return f"{int(n):,}".replace(",", " ")
 
         def get_val(key, default=0):
-            return api_current.get(key) or local_data.get(key, local_data.get("stats", {}).get(key, default))
+            return api_current.get(key) or default
 
         def get_diff(key):
             if api_previous and api_current.get(key) is not None and api_previous.get(key) is not None:
@@ -257,7 +244,7 @@ class JoueursCog(commands.Cog):
         a_honor = get_val("avg_honor")
         v_honor_str = format_var(get_diff("total_honor"))
 
-        created_at_raw = api_current.get("created_at") or local_data.get("scan_date")
+        created_at_raw = api_current.get("created_at")
         timestamp_str = t(langue, "rad_time_recent", defaut="Récemment")
         if created_at_raw:
             try:

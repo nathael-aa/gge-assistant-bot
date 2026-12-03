@@ -119,7 +119,12 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     @server_group.command(name="add_player", description="Add a player to the server radar (Limit: 32 followed)")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.autocomplete(player=joueur_autocomplete)
-    async def srv_add_player(self, interaction: discord.Interaction, player: str, reason: str = "Player monitoring"):
+    async def srv_add_player(
+        self,
+        interaction: discord.Interaction,
+        player: str,
+        reason: app_commands.Range[str, 1, 100] = "Player monitoring",
+    ):
         try:
             await interaction.response.defer(ephemeral=True)
         except Exception as e:
@@ -230,7 +235,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.autocomplete(alliance_name=alliance_autocomplete)
     async def srv_add_alliance(
-        self, interaction: discord.Interaction, alliance_name: str, reason: str = "Alliance monitoring"
+        self,
+        interaction: discord.Interaction,
+        alliance_name: str,
+        reason: app_commands.Range[str, 1, 100] = "Alliance monitoring",
     ):
         try:
             await interaction.response.defer(ephemeral=True)
@@ -543,7 +551,9 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     @app_commands.checks.cooldown(1, 2.0, key=lambda i: i.user.id)
     @app_commands.autocomplete(player=joueur_autocomplete)
     @app_commands.describe(reason="Reason for surveillance")
-    async def private_add_player(self, interaction: discord.Interaction, player: str, reason: str = "Monitoring"):
+    async def private_add_player(
+        self, interaction: discord.Interaction, player: str, reason: app_commands.Range[str, 1, 100] = "Monitoring"
+    ):
         try:
             await interaction.response.defer(ephemeral=True, thinking=True)
         except Exception as e:
@@ -654,7 +664,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     @app_commands.autocomplete(alliance_name=alliance_autocomplete)
     @app_commands.describe(reason="Why are you monitoring this alliance?")
     async def private_add_alliance(
-        self, interaction: discord.Interaction, alliance_name: str, reason: str = "Monitoring"
+        self,
+        interaction: discord.Interaction,
+        alliance_name: str,
+        reason: app_commands.Range[str, 1, 100] = "Monitoring",
     ):
         try:
             await interaction.response.defer(ephemeral=True, thinking=True)

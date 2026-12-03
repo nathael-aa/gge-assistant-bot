@@ -118,10 +118,11 @@ class AdminCalendar(commands.Cog):
         cal_file = SERVEURS_DIR / "calendrier.json"
 
         try:
-            data = await async_json_load(cal_file) or {}
+            data = (await async_json_load(cal_file) or {}) if cal_file.exists() else {}
         except Exception as e:
+            # Never write after a failed read: it would replace every guild's calendar config with one event.
             logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_add : {e}")
-            data = {}
+            return await ctx.send("❌ Erreur de lecture du fichier calendrier.")
 
         uid = f"{event_key.lower()}_{int(dt_start.timestamp())}"
         new_id = hashlib.md5(uid.encode()).hexdigest()[:5]

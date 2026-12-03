@@ -34,11 +34,11 @@
 | Component | Stack | Role |
 |---|---|---|
 | **Bot Core** | `discord.py` | The main application handling commands, events, and background tasks (such as status rotation and radar scanning). |
-| **Empire-API Bridge** | `Node.js` | Local REST <=> WebSocket bridge (fork of `danadum/empire-api`) holding persistent connections to the game servers. |
-| **Webhook Server** | `aiohttp.web` | Listens for Top.gg upvotes on port 5011 (mapped to 60001) to automatically grant users a 7-day ad-free shield. |
+| **Empire-API** | `REST` | Hosted instance of `danadum/empire-api` (`empire-api.fly.dev`) used for live event rankings straight from the game servers. |
+| **Webhook Server** | `aiohttp.web` | Listens for Top.gg upvotes on port 5011 (mapped to 60011) to automatically grant users a 7-day ad-free shield. Also answers `GET /` for the Docker healthcheck. |
 | **Data Storage** | `JSON` | Local flat-file storage for player data, server configurations, and historical server scans. |
 | **GGE-Tracker API** | `REST` | External backend API utilized to fetch server map dumps, player metrics, and alliance statistics. |
-| **Hosting** | `Docker` | Containerized environment running Python and Node.js, optimized for 24/7 deployment. |
+| **Hosting** | `Docker` | Containerized Python environment, optimized for 24/7 deployment. |
 
 ## 📂 Project Structure
 
@@ -120,7 +120,7 @@ The project follows a modular architecture. While some directories are tracked b
 **Tracked by Git:**
 - **`.github/`**: Contains CI/CD workflows and maintenance scripts.
 - **`cogs/`**: Contains all feature modules including modular sub-folders (`admin/`, `radar/`), and standalone cogs like `forteresses.py`, `iles_orageuses.py`, `evenements.py`, and `classement.py`.
-- **`locales/`**: Internationalization files supporting French (`fr.json`), English (`en.json`), and German (`de.json`).
+- **`locales/`**: Internationalization files: English (`en.json`, the source) plus French (`fr.json`), German (`de.json`) and Czech (`cs.json`), synchronized through Crowdin.
 
 **Locally Generated (Ignored by Git):**
 - **`data/`**: The main data store holding `joueurs/` (player tracking, votes), `server_scans/` (daily dumps for dozens of servers), and dynamically generated configuration caches (`servers_cache.json`).
@@ -229,12 +229,12 @@ graph TD
     topgg_api[🌐 Top.gg API]
     gge_tracker[🌐 GGE-Tracker REST API]
     gge_servers[🎮 GGE Game Servers]
+    empire_api[🌉 Empire-API<br>empire-api.fly.dev]
 
     %% ==== NAS HOSTING ====
     subgraph nas[NAS Docker Environment]
         bot[🤖 GGE Assistant Core<br>discord.py]
-        empire_api[🌉 Empire-API Bridge<br>Node.js]
-        webhook[🔌 aiohttp Webhook<br>Port 5011 -> 60001]
+        webhook[🔌 aiohttp Webhook<br>Port 5011 -> 60011]
         
         subgraph storage[Local JSON Storage]
             db_configs[⚙️ Configs]
@@ -249,7 +249,7 @@ graph TD
     webhook -->|Updates Shield| db_players
     
     bot -->|Fetch Stats & Dumps| gge_tracker
-    bot <-->|REST Requests| empire_api
+    bot -->|Live Rankings| empire_api
     empire_api <-->|WebSockets| gge_servers
     bot <-->|Read/Write| storage
 

@@ -15,6 +15,7 @@ from utils import (
     DICT_EMOJIS,
     SERVEURS_DIR,
     GgeTrackerLinkView,
+    GuardedView,
     PaginationView,
     _get_api_timestamp,
     add_ggetracker_button,
@@ -37,6 +38,8 @@ from utils import (
 logger = logging.getLogger("GGE_Bot")
 
 STORM_CONFIG_PATH = SERVEURS_DIR / "storm_alerts.json"
+# Alerts still being updated (pending -> spawned -> captured), kept across restarts.
+ACTIVE_ALERTS_PATH = SERVEURS_DIR / "storm_active_alerts.json"
 
 
 def _fmt_net_err(exc: Exception) -> str:
@@ -96,7 +99,7 @@ def get_month_name(month_num_str, langue="fr"):
 # ===========================================
 # 🖼️ VUES (UI INTERACTIVE)
 # ===========================================
-class RefreshOnlyView(discord.ui.View):
+class RefreshOnlyView(GuardedView):
     def __init__(self, callback_func, langue="fr", timeout=3600):
         super().__init__(timeout=timeout)
         self.message = None
@@ -119,7 +122,7 @@ class RefreshOnlyView(discord.ui.View):
                 pass
 
 
-class LocalPaginationView(discord.ui.View):
+class LocalPaginationView(GuardedView):
     def __init__(self, embeds, timeout=3600):
         super().__init__(timeout=timeout)
         self.embeds = embeds
@@ -160,7 +163,7 @@ class LocalPaginationView(discord.ui.View):
         await interaction.response.edit_message(embed=self.embeds[self.current_page], view=self)
 
 
-class AquamarineSelectView(discord.ui.View):
+class AquamarineSelectView(GuardedView):
     def __init__(
         self,
         interaction,
@@ -343,7 +346,38 @@ class IlesOrageusesCog(commands.Cog):
         self.clr_joueur_dernier = discord.Color.from_rgb(192, 214, 228)
         self.api_base = "https://api.gge-tracker.com/api/v1/"
         self.active_alerts = []
+        self._saved_alerts: list = []
         self._last_edit_by_channel: dict[int, float] = {}
+
+    async def _restore_active_alerts(self):
+        """Reload the alerts that were still being updated before a restart (deploy, crash)."""
+        restored = []
+        for item in await load_json_async(ACTIVE_ALERTS_PATH, [], "load_storm_active_alerts"):
+            try:
+                channel = self.bot.get_partial_messageable(item.pop("channel_id"))
+                item["message"] = channel.get_partial_message(item.pop("message_id"))
+                item["embed"] = discord.Embed.from_dict(item["embed"])
+                restored.append(item)
+            except Exception as e:
+                logger.warning(f"⚠️ [Storms Alerts] Alerte active illisible ignorée : {e}")
+        self.active_alerts = restored
+        if restored:
+            logger.info(f"♻️ [Storms Alerts] {len(restored)} alerte(s) active(s) restaurée(s).")
+
+    async def _save_active_alerts(self):
+        payload = [
+            {
+                **{k: v for k, v in alert.items() if k not in ("message", "embed")},
+                "channel_id": alert["message"].channel.id,
+                "message_id": alert["message"].id,
+                "embed": alert["embed"].to_dict(),
+            }
+            for alert in self.active_alerts
+            if alert.get("message") is not None
+        ]
+        if payload != self._saved_alerts:
+            await save_json_async(ACTIVE_ALERTS_PATH, payload, ensure_ascii=False)
+            self._saved_alerts = payload
 
     storm_group = app_commands.Group(name="storm", description="Commands for the Storm Islands event")
 
@@ -1972,6 +2006,7 @@ class IlesOrageusesCog(commands.Cog):
                     alerts_to_keep.extend(kept_alerts)
 
             self.active_alerts = alerts_to_keep
+            await self._save_active_alerts()
 
             if modifie:
                 # Re-read: setup/stop commands may have saved while this loop was sending, don't overwrite them.
@@ -2005,6 +2040,7 @@ class IlesOrageusesCog(commands.Cog):
     @storm_alert_loop.before_loop
     async def before_storm_alert_loop(self):
         await self.bot.wait_until_ready()
+        await self._restore_active_alerts()
         await asyncio.sleep(15)
 
     def _dummy_i18n():

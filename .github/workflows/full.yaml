@@ -30,13 +30,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip setuptools
           pip install -r requirements.txt
-          pip install ruff==0.16.3
+          pip install ruff==0.16.3 pytest==9.2.0
 
       - name: Ruff check
         run: ruff check --output-format=github .
 
       - name: Validate locales (i18n)
         run: python scripts/check_locales.py
+
+      - name: Unit tests
+        run: python -m pytest -q
 
   dependencies:
     name: Dependency audit
