@@ -95,7 +95,9 @@
 ├── scripts
 │   └── check_locales.py
 ├── tests
-│   └── test_catalog_diff.py
+│   ├── test_catalog_diff.py
+│   ├── test_guild_config.py
+│   └── test_radar_keys.py
 ├── Dockerfile
 ├── LICENSE
 ├── README.md
@@ -108,7 +110,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 50 files
+13 directories, 52 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
