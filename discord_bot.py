@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import sys
+import time
 import traceback
 import xml.etree.ElementTree as ET
 from collections.abc import Coroutine
@@ -37,10 +38,14 @@ from utils import (
     get_api_headers,
     get_server_config,
     load_blocks_async,
+    load_configuration_async,
     load_dungeons_async,
+    load_json_async,
     load_maintenance,
     load_surveillance_async,
+    save_configuration_async,
     save_dungeons_async,
+    save_json_async,
     save_surveillance_async,
     t,
     write_text_atomic,
@@ -383,18 +388,10 @@ class GGEAssistantBot(commands.Bot):
             path_users = CONFIG_DIR / "users.json"
 
             if path_fort.exists():
-                with open(path_fort, encoding="utf-8") as f:
-                    data_fort = json.load(f)
-                    sessions = data_fort.get("sessions", {})
+                sessions = (await load_dungeons_async()).get("sessions", {})
 
                 if sessions:
-                    users_data = {}
-                    if path_users.exists():
-                        try:
-                            with open(path_users, encoding="utf-8") as f_u:
-                                users_data = json.load(f_u)
-                        except Exception:
-                            pass
+                    users_data = await load_json_async(path_users, {}, "load_users_restart")
 
                     logger.info(f"🛑 [Redémarrage] Envoi du préavis de reprise à {len(sessions)} joueurs...")
 
@@ -740,6 +737,14 @@ class GGEAssistantBot(commands.Bot):
                     logger.warning("❌ [Webhook] Signature v1 invalide.")
                     obs.record_vote(accepted=False, reject_reason="bad_signature_v1", signature_version="v1")
                     return web.Response(status=401, text="Signature invalide")
+                # Reject replays of an old signed request (t may be in seconds or milliseconds).
+                sig_ts = int(parts["t"])
+                if sig_ts > 10**12:
+                    sig_ts //= 1000
+                if abs(time.time() - sig_ts) > 300:
+                    logger.warning("❌ [Webhook] Signature v1 expirée (rejeu ?).")
+                    obs.record_vote(accepted=False, reject_reason="stale_signature_v1", signature_version="v1")
+                    return web.Response(status=401, text="Signature expirée")
             except Exception as e:
                 logger.error(f"❌ [Webhook] Erreur calcul signature v1 : {e}")
                 obs.record_error(source="webhook", scope="topgg_sig", exception=e, cog="core")
@@ -794,35 +799,26 @@ class GGEAssistantBot(commands.Bot):
             logger.info(f"✅ [Webhook] Vrai vote reçu ! Application du bouclier pour {user_id}.")
 
             if webhook_votes and webhook_votes.startswith("http"):
-                payload = {
-                    "username": "GGE Top.gg 🏆",
-                    "embeds": [
-                        {
-                            "title": "🌟 Nouveau Vote reçu !",
-                            "description": f"Un joueur (ID: `<@{user_id}>`) vient de voter pour le bot sur Top.gg !\nSon bouclier anti-pubs est activé pour 7 jours.",
-                            "color": 0xFFD700,
-                        }
-                    ],
-                }
+                embed = discord.Embed(
+                    title="🌟 Nouveau Vote reçu !",
+                    description=f"Un joueur (ID: `<@{user_id}>`) vient de voter pour le bot sur Top.gg !\nSon bouclier anti-pubs est activé pour 7 jours.",
+                    color=0xFFD700,
+                )
                 try:
-                    self.loop.create_task(self.session.post(webhook_votes, json=payload))
+                    # discord.Webhook reads and releases the response itself (a bare session.post leaked it).
+                    webhook = discord.Webhook.from_url(webhook_votes, session=self.session.session)
+                    self.loop.create_task(webhook.send(embed=embed, username="GGE Top.gg 🏆"))
                 except Exception as e:
                     logger.warning(f"⚠️ [Webhook] Impossible d'envoyer la notification de vote admin : {e}")
 
         VOTES_FILE = JOUEURS_DIR / "votes.json"
-        votes_data = {}
-        if VOTES_FILE.exists():
-            try:
-                with open(VOTES_FILE, encoding="utf-8") as f:
-                    votes_data = json.load(f)
-            except Exception:
-                pass
+        votes_data = await load_json_async(VOTES_FILE, {}, "load_votes")
 
         now = datetime.now()
         votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
 
         try:
-            write_text_atomic(VOTES_FILE, json.dumps(votes_data, indent=4))
+            await save_json_async(VOTES_FILE, votes_data)
         except Exception as e:
             logger.error(f"❌ [Webhook] Erreur lors de la sauvegarde : {e}")
             obs.record_error(source="webhook", scope="topgg_save", exception=e, cog="core")
@@ -898,13 +894,7 @@ class GGEAssistantBot(commands.Bot):
                 obs.record_error(source="task", scope="sync_topgg_fetch", exception=e, cog="core")
                 return
 
-            votes_data = {}
-            if VOTES_FILE.exists():
-                try:
-                    with open(VOTES_FILE, encoding="utf-8") as f:
-                        votes_data = json.load(f)
-                except Exception:
-                    pass
+            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes")
 
             now = datetime.now()
             updated = False
@@ -927,7 +917,7 @@ class GGEAssistantBot(commands.Bot):
 
             if updated:
                 try:
-                    write_text_atomic(VOTES_FILE, json.dumps(votes_data, indent=4))
+                    await save_json_async(VOTES_FILE, votes_data)
                     logger.info("✅ [Top.gg] Base des votes mise à jour via API v1 (Boucliers 7j attribués/nettoyés).")
                 except Exception as e:
                     logger.error(f"❌ [Top.gg] Impossible de sauvegarder votes.json : {e}")
@@ -961,12 +951,7 @@ class GGEAssistantBot(commands.Bot):
                     xml_text = await r.text()
                     root = ET.fromstring(xml_text)
 
-                    cache_file = CONFIG_DIR / "servers_cache.json"
-
-                    anciennes_infos = {}
-                    if cache_file.exists():
-                        with open(cache_file, encoding="utf-8") as f:
-                            anciennes_infos = json.load(f).get("servers_info", {})
+                    anciennes_infos = (await load_configuration_async()).get("servers_info", {})
 
                     nouveau_servers_info = {}
 
@@ -1117,9 +1102,7 @@ class GGEAssistantBot(commands.Bot):
                             except Exception as e:
                                 logger.error(f"❌ [XML Sync] Erreur nettoyage forteresses pour {name} : {e}")
 
-                    write_text_atomic(
-                        cache_file, json.dumps({"servers_info": nouveau_servers_info}, indent=4, ensure_ascii=False)
-                    )
+                    await save_configuration_async({"servers_info": nouveau_servers_info})
 
                     logger.info(
                         f"🔄 [XML Sync] Cache dynamique des serveurs mis à jour avec {len(nouveau_servers_info)} serveurs."
@@ -1427,15 +1410,8 @@ class GGEAssistantBot(commands.Bot):
         # ====================================================
         if required_module and serveur:
             try:
-                import json
-
-                cache_file = CONFIG_DIR / "servers_cache.json"
-                is_module_active = False
-
-                if cache_file.exists():
-                    with open(cache_file, encoding="utf-8") as f:
-                        servers_info = json.load(f).get("servers_info", {})
-                        is_module_active = servers_info.get(serveur, {}).get(required_module, False)
+                servers_info = (await load_configuration_async()).get("servers_info", {})
+                is_module_active = servers_info.get(serveur, {}).get(required_module, False)
 
                 if obs_ctx is not None:
                     setattr(obs_ctx, f"server_module_{required_module}", bool(is_module_active))

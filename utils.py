@@ -642,17 +642,6 @@ async def event_autocomplete(interaction: discord.Interaction, current: str):
     return _build_safe_choices(events_en, current)
 
 
-async def event_alliance_autocomplete(interaction: discord.Interaction, current: str):
-    events_en = [
-        "Nomad Invasion",
-        "Samurai Invasion",
-        "Bloodcrow Invasion",
-        "War of the Realms",
-        "Battle of Berimond",
-    ]
-    return _build_safe_choices(events_en, current)
-
-
 # ========================================
 # FONCTION EMBED RESULTAT EVENT
 # ========================================
@@ -1262,101 +1251,66 @@ async def async_json_dump(path, data, indent=4, ensure_ascii=False):
 # ==========================================
 
 
-async def load_blocks_async():
-    if cache_mngr.blocks is not None:
-        return cache_mngr.blocks
-
-    path = ADMINS_DIR / "blocks.json"
+async def load_json_async(path, default, scope="load_json"):
+    """Read a JSON state file under its lock; return `default` if it is missing or unreadable."""
     async with get_file_lock(path):
         if os.path.exists(path):
             try:
-                cache_mngr.blocks = await async_json_load(path)
-                return cache_mngr.blocks
+                return await async_json_load(path)
             except Exception as e:
-                logger.error(f"❌ [Admin] Fichier blocks.json corrompu ou illisible : {e}")
-                obs.record_error(source="utils", scope="load_blocks", exception=e, cog="utils")
+                logger.error(f"❌ [JSON] Erreur lecture {Path(path).name} : {e}")
+                obs.record_error(source="utils", scope=scope, exception=e, cog="utils")
+    return default
 
-    cache_mngr.blocks = {"global_commands": {}, "blocked_users": {}}
+
+async def save_json_async(path, data, indent=4, ensure_ascii=True):
+    async with get_file_lock(path):
+        await async_json_dump(path, data, indent=indent, ensure_ascii=ensure_ascii)
+
+
+async def load_blocks_async():
+    if cache_mngr.blocks is None:
+        cache_mngr.blocks = await load_json_async(
+            ADMINS_DIR / "blocks.json", {"global_commands": {}, "blocked_users": {}}, "load_blocks"
+        )
     return cache_mngr.blocks
 
 
 async def save_blocks_async(data):
     cache_mngr.blocks = data
-    path = ADMINS_DIR / "blocks.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=False)
+    await save_json_async(ADMINS_DIR / "blocks.json", data, ensure_ascii=False)
 
 
 async def load_configuration_async():
-    path = CONFIG_DIR / "servers_cache.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [Config] Erreur lecture servers_cache.json : {e}")
-                obs.record_error(source="utils", scope="load_configuration", exception=e, cog="utils")
-        return {"servers_info": {}}
+    return await load_json_async(CONFIG_DIR / "servers_cache.json", {"servers_info": {}}, "load_configuration")
 
 
 async def save_configuration_async(data):
-    path = CONFIG_DIR / "servers_cache.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=False)
+    await save_json_async(CONFIG_DIR / "servers_cache.json", data, ensure_ascii=False)
 
 
 async def load_pseudos_async():
-    path = JOUEURS_DIR / "discord_pseudos.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [Pseudos] Erreur discord_pseudos.json : {e}")
-                obs.record_error(source="utils", scope="load_pseudos", exception=e, cog="utils")
-    return {}
+    return await load_json_async(JOUEURS_DIR / "discord_pseudos.json", {}, "load_pseudos")
 
 
 async def save_pseudos_async(data):
-    path = JOUEURS_DIR / "discord_pseudos.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=True)
+    await save_json_async(JOUEURS_DIR / "discord_pseudos.json", data)
 
 
 async def load_rivals_async():
-    path = JOUEURS_DIR / "rival_radar.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [Radar] Erreur rival_radar.json : {e}")
-                obs.record_error(source="utils", scope="load_rivals", exception=e, cog="utils")
-    return {}
+    return await load_json_async(JOUEURS_DIR / "rival_radar.json", {}, "load_rivals")
 
 
 async def save_rivals_async(data):
-    path = JOUEURS_DIR / "rival_radar.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=True)
+    await save_json_async(JOUEURS_DIR / "rival_radar.json", data)
 
 
 async def load_dungeons_async():
-    path = JOUEURS_DIR / "forteresses_sessions.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [Forts] Erreur forteresses_sessions.json : {e}")
-                obs.record_error(source="utils", scope="load_dungeons", exception=e, cog="utils")
-    return {"sessions": {}}
+    return await load_json_async(JOUEURS_DIR / "forteresses_sessions.json", {"sessions": {}}, "load_dungeons")
 
 
 async def save_dungeons_async(data):
-    path = JOUEURS_DIR / "forteresses_sessions.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=True)
+    await save_json_async(JOUEURS_DIR / "forteresses_sessions.json", data)
 
 
 def load_maintenance():
@@ -1372,39 +1326,19 @@ def load_maintenance():
 
 
 async def load_maintenance_async():
-    path = ADMINS_DIR / "maintenance.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return (await async_json_load(path)).get("maintenance_mode", False)
-            except Exception as e:
-                logger.error(f"❌ [Admin] Erreur maintenance.json : {e}")
-                obs.record_error(source="utils", scope="load_maintenance_async", exception=e, cog="utils")
-    return False
+    data = await load_json_async(ADMINS_DIR / "maintenance.json", {}, "load_maintenance_async")
+    return data.get("maintenance_mode", False)
 
 
 async def save_maintenance_async(etat):
-    path = ADMINS_DIR / "maintenance.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, {"maintenance_mode": etat}, indent=None, ensure_ascii=True)
+    await save_json_async(ADMINS_DIR / "maintenance.json", {"maintenance_mode": etat}, indent=None)
 
 
 async def load_surveillance_async():
-    path = JOUEURS_DIR / "surveillance.json"
-    async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                data = await async_json_load(path)
-                if "alliances" not in data:
-                    data["alliances"] = {}
-                return data
-            except Exception as e:
-                logger.error(f"❌ [Radar] Erreur surveillance.json : {e}")
-                obs.record_error(source="utils", scope="load_surveillance", exception=e, cog="utils")
-    return {"players": {}, "alliances": {}}
+    data = await load_json_async(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance")
+    data.setdefault("alliances", {})
+    return data
 
 
 async def save_surveillance_async(data):
-    path = JOUEURS_DIR / "surveillance.json"
-    async with get_file_lock(path):
-        await async_json_dump(path, data, indent=4, ensure_ascii=True)
+    await save_json_async(JOUEURS_DIR / "surveillance.json", data)

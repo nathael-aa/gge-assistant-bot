@@ -18,7 +18,6 @@ from utils import (
     add_ggetracker_button,
     alliance_autocomplete,
     build_ggetracker_url,
-    event_alliance_autocomplete,
     event_autocomplete,
     format_num,
     generer_rapport_alliance_embed,
@@ -441,7 +440,7 @@ class EvenementsCog(commands.Cog):
 
     @app_commands.command(name="event_alliance", description="Ranking and participation of an alliance in an event")
     @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
-    @app_commands.autocomplete(event_name=event_alliance_autocomplete)
+    @app_commands.autocomplete(event_name=event_autocomplete)
     @app_commands.autocomplete(alliance_name=alliance_autocomplete)
     @app_commands.choices(
         display_mode=[

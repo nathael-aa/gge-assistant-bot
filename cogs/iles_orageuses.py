@@ -1,7 +1,5 @@
 import asyncio
-import json
 import logging
-import os
 import time
 import traceback
 import urllib.parse
@@ -28,10 +26,11 @@ from utils import (
     get_discord_timestamp,
     get_server_config,
     joueur_autocomplete,
+    load_json_async,
     prompt_vote_if_lucky,
+    save_json_async,
     setup_embed_footer,
     t,
-    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -50,24 +49,11 @@ def _fmt_net_err(exc: Exception) -> str:
 # 💾 GESTION DE LA SAUVEGARDE
 # ===========================================
 async def load_storm_config():
-    def _read():
-        if not os.path.exists(STORM_CONFIG_PATH):
-            return {"guilds": {}, "notified": []}
-        try:
-            with open(STORM_CONFIG_PATH, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {"guilds": {}, "notified": []}
-
-    return await asyncio.to_thread(_read)
+    return await load_json_async(STORM_CONFIG_PATH, {"guilds": {}, "notified": []}, "load_storm_config")
 
 
 async def save_storm_config(data):
-    def _write():
-        os.makedirs(os.path.dirname(STORM_CONFIG_PATH), exist_ok=True)
-        write_text_atomic(STORM_CONFIG_PATH, json.dumps(data, indent=4, ensure_ascii=False))
-
-    await asyncio.to_thread(_write)
+    await save_json_async(STORM_CONFIG_PATH, data, ensure_ascii=False)
 
 
 # ===========================================
