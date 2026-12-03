@@ -19,6 +19,7 @@ from utils import (
     TRACKER_EVENTS,
     alliance_autocomplete,
     generer_rapport_alliance_embed,
+    get_guild_config,
     get_server_config,
     setup_embed_footer,
     t,
@@ -196,7 +197,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             logger.warning(f"❌ [Calendar] Defer failed sur /{interaction.command.name} : {e}")
             return
 
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         if interaction.guild and interaction.guild.me:
             perms = channel.permissions_for(interaction.guild.me)
@@ -248,7 +249,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
         except Exception as e:
             logger.warning(f"❌ [Calendar] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         data = await load_calendrier_async()
         guild_id = str(interaction.guild_id)
@@ -296,7 +297,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
         except Exception as e:
             logger.warning(f"❌ [Calendar] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         data = await load_calendrier_async()
         guild_id = str(interaction.guild_id)
@@ -610,6 +611,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
 
         data = await load_calendrier_async()
         notified = data.get("notified", [])
+        removed_guilds = set()
         modifie = False
 
         for ev in events:
@@ -713,6 +715,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                     for gid in guilds_to_remove:
                         if gid in data["guilds"]:
                             del data["guilds"][gid]
+                            removed_guilds.add(gid)
                             modifie = True
 
                 notified.append(uid_start)
@@ -853,16 +856,20 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                     for gid in guilds_to_remove:
                         if gid in data["guilds"]:
                             del data["guilds"][gid]
+                            removed_guilds.add(gid)
                             modifie = True
 
                 notified.append(uid_end)
                 modifie = True
 
         if modifie:
-            if len(notified) > 500:
-                notified = notified[-500:]
-            data["notified"] = notified
-            await save_calendrier_async(data)
+            # Reload before writing: sending alerts and reports takes a while, and an admin may have run
+            # /calendar setup, track or stop meanwhile. Only apply what this run changed.
+            fresh = await load_calendrier_async()
+            for gid in removed_guilds:
+                fresh.get("guilds", {}).pop(gid, None)
+            fresh["notified"] = list(dict.fromkeys(fresh.get("notified", []) + notified))[-500:]
+            await save_calendrier_async(fresh)
 
     @check_newshub_calendar_task.before_loop
     async def before_check_newshub_calendar_task(self):

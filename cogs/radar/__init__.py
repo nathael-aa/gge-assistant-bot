@@ -11,10 +11,12 @@ from utils import (
     alliance_autocomplete,
     find_player_in_cache,
     get_api_headers,
+    get_guild_config,
     get_server_config,
     joueur_autocomplete,
     load_surveillance_async,
     prompt_vote_if_lucky,
+    radar_key,
     save_surveillance_async,
     setup_embed_footer,
     t,
@@ -71,7 +73,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         except Exception as e:
             logger.warning(f"❌ [Radar] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         if not interaction.guild:
             msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
@@ -123,7 +125,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         except Exception as e:
             logger.warning(f"❌ [Radar] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         if not interaction.guild:
             msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
@@ -158,7 +160,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             return await interaction.followup.send(msg_not_found)
 
-        already_tracking = guild_id in data.get("players", {}).get(p_id, {}).get("guild_abonnes", {})
+        p_key = radar_key(serveur, p_id)
+        already_tracking = guild_id in data.get("players", {}).get(p_key, {}).get("guild_abonnes", {})
         if not already_tracking:
             count_tracked = sum(
                 1 for p_info in data.get("players", {}).values() if guild_id in p_info.get("guild_abonnes", {})
@@ -172,11 +175,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 )
                 return await interaction.followup.send(msg_limite)
 
-        if p_id not in data.get("players", {}):
+        if p_key not in data.get("players", {}):
             if "players" not in data:
                 data["players"] = {}
             now_str = discord.utils.utcnow().isoformat().replace("+00:00", "Z")
-            data["players"][p_id] = {
+            data["players"][p_key] = {
                 "name": player,
                 "last_alliance": now_str,
                 "last_name": now_str,
@@ -188,11 +191,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 "serveur": serveur,
             }
 
-        if "guild_abonnes" not in data["players"][p_id]:
-            data["players"][p_id]["guild_abonnes"] = {}
+        if "guild_abonnes" not in data["players"][p_key]:
+            data["players"][p_key]["guild_abonnes"] = {}
 
-        if guild_id not in data["players"][p_id]["guild_abonnes"]:
-            data["players"][p_id]["guild_abonnes"][guild_id] = {
+        if guild_id not in data["players"][p_key]["guild_abonnes"]:
+            data["players"][p_key]["guild_abonnes"][guild_id] = {
                 "raison": reason,
                 "pseudo": False,
                 "position": False,
@@ -210,7 +213,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             embed = discord.Embed(title=title_str, description=desc_str, color=self.clr_add_joueur)
             view = RadarSettingsView(
-                p_id, guild_id, "guild", player, data["players"][p_id]["guild_abonnes"][guild_id], langue
+                p_key, guild_id, "guild", player, data["players"][p_key]["guild_abonnes"][guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
             await interaction.followup.send(embed=embed, view=view)
@@ -234,7 +237,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         except Exception as e:
             logger.warning(f"❌ [Radar] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         if not interaction.guild:
             msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
@@ -297,7 +300,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             return await interaction.followup.send(msg_not_found)
 
-        already_tracking = guild_id in data.get("alliances", {}).get(a_id, {}).get("guild_abonnes", {})
+        a_key = radar_key(serveur, a_id)
+        already_tracking = guild_id in data.get("alliances", {}).get(a_key, {}).get("guild_abonnes", {})
         if not already_tracking:
             count_tracked = sum(
                 1 for a_info in data.get("alliances", {}).values() if guild_id in a_info.get("guild_abonnes", {})
@@ -311,10 +315,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 )
                 return await interaction.followup.send(msg_limite)
 
-        if a_id not in data.get("alliances", {}):
+        if a_key not in data.get("alliances", {}):
             if "alliances" not in data:
                 data["alliances"] = {}
-            data["alliances"][a_id] = {
+            data["alliances"][a_key] = {
                 "name": a_name_real,
                 "members": members_dict,
                 "abonnes": {},
@@ -322,11 +326,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 "serveur": serveur,
             }
 
-        if "guild_abonnes" not in data["alliances"][a_id]:
-            data["alliances"][a_id]["guild_abonnes"] = {}
+        if "guild_abonnes" not in data["alliances"][a_key]:
+            data["alliances"][a_key]["guild_abonnes"] = {}
 
-        if guild_id not in data["alliances"][a_id]["guild_abonnes"]:
-            data["alliances"][a_id]["guild_abonnes"][guild_id] = {
+        if guild_id not in data["alliances"][a_key]["guild_abonnes"]:
+            data["alliances"][a_key]["guild_abonnes"][guild_id] = {
                 "raison": reason,
                 "mouvements": False,
                 "rangs": False,
@@ -347,7 +351,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             embed = discord.Embed(title=title_str, description=desc_str, color=self.clr_add_alliance)
             view = RadarAllianceSettingsView(
-                a_id, guild_id, "guild", a_name_real, data["alliances"][a_id]["guild_abonnes"][guild_id], langue
+                a_key, guild_id, "guild", a_name_real, data["alliances"][a_key]["guild_abonnes"][guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
             await interaction.followup.send(embed=embed, view=view)
@@ -575,7 +579,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         user_id = str(interaction.user.id)
         now_str = discord.utils.utcnow().isoformat().replace("+00:00", "Z")
 
-        already_tracking = user_id in data.get("players", {}).get(p_id, {}).get("abonnes", {})
+        p_key = radar_key(serveur, p_id)
+        already_tracking = user_id in data.get("players", {}).get(p_key, {}).get("abonnes", {})
         if not already_tracking:
             count_tracked = sum(
                 1 for p_info in data.get("players", {}).values() if user_id in p_info.get("abonnes", {})
@@ -589,10 +594,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 )
                 return await interaction.followup.send(msg)
 
-        if p_id not in data.get("players", {}):
+        if p_key not in data.get("players", {}):
             if "players" not in data:
                 data["players"] = {}
-            data["players"][p_id] = {
+            data["players"][p_key] = {
                 "name": player,
                 "last_alliance": now_str,
                 "last_name": now_str,
@@ -605,11 +610,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 "serveur": serveur,
             }
 
-        if "abonnes" not in data["players"][p_id]:
-            data["players"][p_id]["abonnes"] = {}
+        if "abonnes" not in data["players"][p_key]:
+            data["players"][p_key]["abonnes"] = {}
 
-        if user_id not in data["players"][p_id]["abonnes"]:
-            data["players"][p_id]["abonnes"][user_id] = {
+        if user_id not in data["players"][p_key]["abonnes"]:
+            data["players"][p_key]["abonnes"][user_id] = {
                 "raison": reason,
                 "pseudo": False,
                 "position": False,
@@ -639,7 +644,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             ),
             color=self.clr_add_joueur,
         )
-        view = RadarSettingsView(p_id, user_id, "user", player, data["players"][p_id]["abonnes"][user_id], langue)
+        view = RadarSettingsView(p_key, user_id, "user", player, data["players"][p_key]["abonnes"][user_id], langue)
         await setup_embed_footer(embed, interaction, langue)
         await interaction.followup.send(embed=embed, view=view)
         await prompt_vote_if_lucky(interaction, probability_percent=20, langue=langue)
@@ -714,7 +719,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         data = await load_surveillance_async()
         user_id = str(interaction.user.id)
 
-        already_tracking = user_id in data.get("alliances", {}).get(a_id, {}).get("abonnes", {})
+        a_key = radar_key(serveur, a_id)
+        already_tracking = user_id in data.get("alliances", {}).get(a_key, {}).get("abonnes", {})
         if not already_tracking:
             count_tracked = sum(
                 1 for a_info in data.get("alliances", {}).values() if user_id in a_info.get("abonnes", {})
@@ -728,10 +734,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 )
                 return await interaction.followup.send(msg)
 
-        if a_id not in data.get("alliances", {}):
+        if a_key not in data.get("alliances", {}):
             if "alliances" not in data:
                 data["alliances"] = {}
-            data["alliances"][a_id] = {
+            data["alliances"][a_key] = {
                 "name": a_name_real,
                 "members": members_dict,
                 "abonnes": {},
@@ -739,11 +745,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 "serveur": serveur,
             }
 
-        if "abonnes" not in data["alliances"][a_id]:
-            data["alliances"][a_id]["abonnes"] = {}
+        if "abonnes" not in data["alliances"][a_key]:
+            data["alliances"][a_key]["abonnes"] = {}
 
-        if user_id not in data["alliances"][a_id]["abonnes"]:
-            data["alliances"][a_id]["abonnes"][user_id] = {
+        if user_id not in data["alliances"][a_key]["abonnes"]:
+            data["alliances"][a_key]["abonnes"][user_id] = {
                 "raison": reason,
                 "mouvements": False,
                 "rangs": False,
@@ -778,7 +784,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             color=self.clr_add_alliance,
         )
         view = RadarAllianceSettingsView(
-            a_id, user_id, "user", a_name_real, data["alliances"][a_id]["abonnes"][user_id], langue
+            a_key, user_id, "user", a_name_real, data["alliances"][a_key]["abonnes"][user_id], langue
         )
         await setup_embed_footer(embed, interaction, langue)
         await interaction.followup.send(embed=embed, view=view)

@@ -130,6 +130,52 @@ async def get_server_config(interaction: discord.Interaction):
     return default_lang, default_server
 
 
+GUILDS_CONFIG_FILE = CONFIG_DIR / "serveurs.json"
+
+
+async def get_guild_config(
+    interaction: discord.Interaction, langue: str = None, gge_server: str = None, pin: bool = True
+):
+    """Language and GGE server of a whole Discord server, for guild-wide setup commands.
+
+    The first guild-wide setup pins the caller's values for the guild; later setups reuse them, so an
+    admin whose personal profile is on another GGE server cannot switch the whole guild by accident.
+    Passing `langue` / `gge_server` changes the pinned values on purpose (/server-setup options).
+    `pin=False` only computes the values, for flows that save them later (cancellable wizard).
+    """
+    if not interaction.guild:
+        return await get_server_config(interaction)
+
+    guild_id = str(interaction.guild.id)
+    async with get_file_lock(GUILDS_CONFIG_FILE):
+        try:
+            data = await async_json_load(GUILDS_CONFIG_FILE) if GUILDS_CONFIG_FILE.exists() else {}
+        except Exception as e:
+            # Never rewrite an unreadable file: it would drop every other guild's settings.
+            logger.error(f"❌ [Utils] Erreur lecture serveurs.json : {e}")
+            obs.record_error(source="utils", scope="load_guild_pin", exception=e, cog="utils")
+            return await get_server_config(interaction)
+
+        entry = data.get(guild_id)
+        if entry and not langue and not gge_server:
+            return entry.get("langue", "fr"), entry.get("gge_server", "E4K_FR1")
+
+        if not entry:
+            u_lang, u_srv = await get_server_config(interaction)
+            entry = {"langue": u_lang, "gge_server": u_srv}
+        if langue:
+            entry["langue"] = langue
+        if gge_server:
+            entry["gge_server"] = gge_server
+        if not pin:
+            return entry["langue"], entry["gge_server"]
+        data[guild_id] = entry
+        await async_json_dump(GUILDS_CONFIG_FILE, data, ensure_ascii=False)
+
+    clear_config_cache()
+    return entry["langue"], entry["gge_server"]
+
+
 # ========================================
 # HEADERS
 # ========================================
@@ -1334,9 +1380,39 @@ async def save_maintenance_async(etat):
     await save_json_async(ADMINS_DIR / "maintenance.json", {"maintenance_mode": etat}, indent=None)
 
 
+def radar_key(serveur: str, target_id) -> str:
+    """Radar entry key: GGE player/alliance ids are only unique inside one game server."""
+    return f"{str(serveur).upper()}:{target_id}"
+
+
+def radar_target_id(key) -> str:
+    """GGE id of a radar entry (also accepts legacy keys, which are the bare id)."""
+    return str(key).rpartition(":")[2]
+
+
+def migrate_radar_keys(data: dict) -> bool:
+    """Rename legacy bare-id radar keys to `SERVER:id`. Returns True if something changed."""
+    changed = False
+    for kind in ("players", "alliances"):
+        table = data.get(kind, {})
+        for old_key in [k for k in table if ":" not in k]:
+            info = table.pop(old_key)
+            new_key = radar_key(info.get("serveur", "E4K_FR1"), old_key)
+            if new_key in table:
+                for subs in ("abonnes", "guild_abonnes"):
+                    table[new_key].setdefault(subs, {}).update(info.get(subs, {}))
+            else:
+                table[new_key] = info
+            changed = True
+    return changed
+
+
 async def load_surveillance_async():
     data = await load_json_async(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance")
     data.setdefault("alliances", {})
+    if migrate_radar_keys(data):
+        await save_surveillance_async(data)
+        logger.info("🔑 [Radar] surveillance.json migré vers des clés SERVEUR:id.")
     return data
 
 

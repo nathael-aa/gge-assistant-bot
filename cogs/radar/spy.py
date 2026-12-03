@@ -18,6 +18,7 @@ from utils import (
     get_api_headers,
     get_discord_timestamp,
     load_surveillance_async,
+    radar_target_id,
     save_surveillance_async,
     setup_embed_footer,
     t,
@@ -232,13 +233,13 @@ class RadarSpyMixin:
                 srv = a_info.get("serveur", "E4K_FR1").upper()
                 if srv not in targets_by_server:
                     targets_by_server[srv] = {"alliances": [], "players": []}
-                targets_by_server[srv]["alliances"].append((a_id, a_info))
+                targets_by_server[srv]["alliances"].append((radar_target_id(a_id), a_info))
 
             for p_id, p_info in players.items():
                 srv = p_info.get("serveur", "E4K_FR1").upper()
                 if srv not in targets_by_server:
                     targets_by_server[srv] = {"alliances": [], "players": []}
-                targets_by_server[srv]["players"].append((p_id, p_info))
+                targets_by_server[srv]["players"].append((radar_target_id(p_id), p_info))
 
             e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
             e_crown = DICT_EMOJIS.get("e_std_crown", "👑")
@@ -354,6 +355,17 @@ class RadarSpyMixin:
                                     await self.envoyer_alerte_serveur(guild_abonnes_alliance, "infos", embeds_locales)
                                     a_info["name"] = new_name
                                     changes_detected = True
+
+                                if not new_members_dict:
+                                    # An alliance always has at least its leader: an empty roster is an API glitch.
+                                    # Diffing it would fire a "left" alert for every member, then "joined" on recovery.
+                                    continue
+
+                                if not old_members:
+                                    # No baseline yet (roster fetch failed at /radar add): store it silently.
+                                    a_info["members"] = new_members_dict
+                                    changes_detected = True
+                                    continue
 
                                 entrees, sorties, rangs_changes, new_leader = [], [], [], None
 

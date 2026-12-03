@@ -24,6 +24,7 @@ from utils import (
     get_api_headers,
     get_cached_data,
     get_discord_timestamp,
+    get_guild_config,
     get_server_config,
     joueur_autocomplete,
     load_json_async,
@@ -1318,7 +1319,7 @@ class IlesOrageusesCog(commands.Cog):
         except Exception:
             return
 
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         bot_permissions = channel.permissions_for(interaction.guild.me)
         if not bot_permissions.send_messages or not bot_permissions.embed_links:
@@ -1469,7 +1470,7 @@ class IlesOrageusesCog(commands.Cog):
         except Exception:
             return
 
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         bot_permissions = channel.permissions_for(interaction.guild.me)
         if not bot_permissions.send_messages or not bot_permissions.embed_links:

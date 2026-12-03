@@ -1,20 +1,38 @@
-# Système NAS
-#recycle/
+# Secrets (injectés au runtime via env_file, jamais dans l'image)
+.env
+.env.*
+
+# Système NAS (« ? » car une ligne commençant par # est un commentaire)
+?recycle/
 @eaDir/
 
 # Git & GitHub
 .git/
 .gitignore
+.gitattributes
 .github/
 
 # Caches Python & Linter
 .ruff_cache/
+.pytest_cache/
 __pycache__/
-cogs/__pycache__/
-locales/__pycache__/
 *.pyc
 *.pyo
 *.pyd
+*.tmp
+
+# Environnement de dev local
+.venv/
+.vscode/
+tests/
+docker-compose*.yaml
+production/
+
+# Outillage IA (Claude / graphify)
+CLAUDE.md
+.claude/
+.graphifyignore
+graphify-out/
 
 # Fichiers lourds
 data/

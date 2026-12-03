@@ -15,6 +15,7 @@ import observability as obs
 from utils import (
     DICT_EMOJIS,
     SERVEURS_DIR,
+    get_guild_config,
     get_server_config,
     setup_embed_footer,
     t,
@@ -405,7 +406,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
         except Exception as e:
             logger.warning(f"❌ [Hub] Defer failed sur /{interaction.command.name} : {e}")
             return
-        langue, serveur = await get_server_config(interaction)
+        langue, serveur = await get_guild_config(interaction)
 
         bot_permissions = channel.permissions_for(interaction.guild.me)
         if (

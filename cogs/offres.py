@@ -15,7 +15,7 @@ from utils import (
     async_json_load,
     format_num,
     get_api_headers,
-    get_server_config,
+    get_guild_config,
     t,
 )
 
@@ -166,7 +166,7 @@ class OffersCog(commands.Cog):
         profile: app_commands.Choice[str],
         ping_role: discord.Role = None,
     ):
-        _, gge_server = await get_server_config(interaction)
+        _, gge_server = await get_guild_config(interaction)
         langue = "EN"
         guild_id = str(interaction.guild.id)
 

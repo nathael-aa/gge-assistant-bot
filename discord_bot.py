@@ -34,6 +34,7 @@ from utils import (
     async_json_load,
     cache_mngr,
     charger_langues,
+    clear_config_cache,
     diff_server_catalog,
     get_api_headers,
     get_server_config,
@@ -256,6 +257,8 @@ class GGEAssistantBot(commands.Bot):
 
         self.tree.interaction_check = self.global_interaction_check
         self.scan_flag_detected = False
+        # on_ready fires again on every gateway reconnect: restart notices must go out once per process
+        self._startup_notified = False
 
         self.status_index = 0
         self.custom_status = None
@@ -347,6 +350,7 @@ class GGEAssistantBot(commands.Bot):
 
         self.web_app = web.Application()
         self.web_app.router.add_post("/dblwebhook", self.vote_handler)
+        self.web_app.router.add_get("/", self.health_handler)
         self.web_runner = web.AppRunner(self.web_app)
         await self.web_runner.setup()
 
@@ -366,6 +370,26 @@ class GGEAssistantBot(commands.Bot):
         charger_langues()
         logger.info(f"✅ [Bot] Bot connecté en tant que {self.user} (ID: {self.user.id})")
         logger.info("🟢 [Bot] Démarrage du système de logs...")
+
+        # ==========================================
+        # VERIFICATION MAINTENANCE
+        # ==========================================
+        if self.maintenance_mode:
+            statut_maint = t("en", "bot_activity_maintenance", defaut="🚧 EN MAINTENANCE 🚧")
+            activity = discord.Activity(type=discord.ActivityType.watching, name=statut_maint)
+            target_status = discord.Status.dnd
+        else:
+            activity = discord.Activity(type=discord.ActivityType.watching, name="/setup ➔ /help")
+            target_status = discord.Status.online
+
+        if not self.is_closed():
+            await self.change_presence(activity=activity, status=target_status)
+        logger.info(f"📡 [Bot] Statut mis à jour : {activity.name} | Pastille : {target_status}")
+
+        if self._startup_notified:
+            logger.info("🔁 [Bot] Reconnexion au gateway : notifications de démarrage déjà envoyées.")
+            return
+        self._startup_notified = True
 
         # ==========================================
         # WEBHOOK START NOTIFICATION
@@ -419,21 +443,6 @@ class GGEAssistantBot(commands.Bot):
 
         except Exception as e:
             logger.error(f"❌ [Bot] Erreur lors de l'envoi du préavis au démarrage : {e}")
-
-        # ==========================================
-        # VERIFICATION MAINTENANCE
-        # ==========================================
-        if self.maintenance_mode:
-            statut_maint = t("en", "bot_activity_maintenance", defaut="🚧 EN MAINTENANCE 🚧")
-            activity = discord.Activity(type=discord.ActivityType.watching, name=statut_maint)
-            target_status = discord.Status.dnd
-        else:
-            activity = discord.Activity(type=discord.ActivityType.watching, name="/setup ➔ /help")
-            target_status = discord.Status.online
-
-        if not self.is_closed():
-            await self.change_presence(activity=activity, status=target_status)
-        logger.info(f"📡 [Bot] Statut mis à jour : {activity.name} | Pastille : {target_status}")
 
     # ==========================================
     # NOUVEAU SERVEUR
@@ -537,6 +546,10 @@ class GGEAssistantBot(commands.Bot):
             except Exception as e:
                 logger.error(f"❌ [Purge] Erreur nettoyage {filepath.name} pour {guild_id_str} : {e}")
                 return False
+
+        # 0. Purge de la langue / du serveur GGE épinglés pour la guilde
+        if await asyncio.to_thread(_purge_json_sync, CONFIG_DIR / "serveurs.json", None):
+            clear_config_cache()
 
         # 1. Purge Hub Community
         hub_file = SERVEURS_DIR / "hub_community.json"
@@ -711,6 +724,12 @@ class GGEAssistantBot(commands.Bot):
     # ==========================================
     # WEBHOOK TOPGG
     # ==========================================
+    async def health_handler(self, request):
+        """Docker healthcheck (GET /): 200 once connected to the Discord gateway, 503 otherwise."""
+        if self.is_ready() and not self.is_closed():
+            return web.Response(text="ok")
+        return web.Response(status=503, text="not ready")
+
     async def vote_handler(self, request):
         secret = os.getenv("TOPGG_WEBHOOK_SECRET")
 

@@ -7,6 +7,7 @@ from utils import (
     GgeTrackerLinkView,
     build_ggetracker_url,
     load_surveillance_async,
+    radar_target_id,
     save_surveillance_async,
     t,
 )
@@ -128,7 +129,7 @@ class RadarSettingsView(discord.ui.View):
             target=target,
             defaut=f"{e_check} **Préférences enregistrées !** {target} est actif.",
         )
-        tracker_url = build_ggetracker_url(f"/player/{self.p_id}", campaign="radar_setup_player")
+        tracker_url = build_ggetracker_url(f"/player/{radar_target_id(self.p_id)}", campaign="radar_setup_player")
         try:
             await interaction.response.edit_message(content=msg, view=GgeTrackerLinkView(tracker_url))
         except Exception:
@@ -223,7 +224,7 @@ class RadarAllianceSettingsView(discord.ui.View):
             target=target,
             defaut=f"{e_check} **Préférences enregistrées !** {target} est actif.",
         )
-        tracker_url = build_ggetracker_url(f"/alliance/{self.a_id}", campaign="radar_setup_alliance")
+        tracker_url = build_ggetracker_url(f"/alliance/{radar_target_id(self.a_id)}", campaign="radar_setup_alliance")
         try:
             await interaction.response.edit_message(content=msg, view=GgeTrackerLinkView(tracker_url))
         except Exception:

@@ -10,12 +10,12 @@ from discord.ext import commands
 import observability as obs
 from utils import (
     BASE_DATA_PATH,
-    BASE_DIR,
     CONFIG_DIR,
     async_json_dump,
     async_json_load,
     clear_config_cache,
     get_file_lock,
+    get_guild_config,
     get_server_config,
     load_configuration_async,
     t,
@@ -654,6 +654,7 @@ class ServerSetupWizard(discord.ui.View):
 
     async def finish_setup(self, interaction: discord.Interaction):
         self.stop()
+        await get_guild_config(interaction, langue=self.lang, gge_server=self.gge_server)
         guild_id = str(self.guild.id)
         os.makedirs(self.servers_dir, exist_ok=True)
         recap = []
@@ -924,6 +925,7 @@ class ServerSetupWizard(discord.ui.View):
 class ConfigurationCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self._emergency_scans = set()
 
     async def server_autocomplete(self, interaction: discord.Interaction, current: str):
         langue, _ = await get_server_config(interaction)
@@ -968,8 +970,10 @@ class ConfigurationCog(commands.Cog):
 
     def trigger_emergency_scan(self, serveur_upper: str) -> bool:
         dossier_serveur = BASE_DATA_PATH / "server_scans" / serveur_upper
-        if dossier_serveur.exists():
+        scanner = self.bot.get_cog("ScanServeursCog")
+        if dossier_serveur.exists() or scanner is None or serveur_upper in self._emergency_scans:
             return False
+        self._emergency_scans.add(serveur_upper)
 
         async def scan_urgence_background(srv):
             flag = BASE_DATA_PATH / "scan.flag"
@@ -983,17 +987,11 @@ class ConfigurationCog(commands.Cog):
 
             await asyncio.to_thread(_create_flag)
             try:
-                proc1 = await asyncio.create_subprocess_exec(
-                    "python3", "scanners/server_scanner.py", srv, cwd=str(BASE_DIR)
-                )
-                await proc1.wait()
-                proc2 = await asyncio.create_subprocess_exec(
-                    "python3", "scanners/murs_scanner.py", srv, cwd=str(BASE_DIR)
-                )
-                await proc2.wait()
+                await scanner.scan_specific_server(srv)
             except Exception as e:
                 logger.error(f"❌ [Configuration] Erreur scan urgence : {e}")
             finally:
+                self._emergency_scans.discard(srv)
                 await asyncio.to_thread(_remove_flag)
 
         self.bot.loop.create_task(scan_urgence_background(serveur_upper))
@@ -1090,14 +1088,48 @@ class ConfigurationCog(commands.Cog):
         description="Launch the interactive wizard to configure alerts, channels and notifications.",
     )
     @app_commands.default_permissions(manage_guild=True)
-    async def server_setup(self, interaction: discord.Interaction):
+    @app_commands.describe(
+        language="Language of this Discord server's alerts (kept from the first setup if empty)",
+        server="GGE server followed by this Discord server (kept from the first setup if empty)",
+    )
+    @app_commands.choices(
+        language=[
+            app_commands.Choice(name="🇫🇷 Français", value="fr"),
+            app_commands.Choice(name="🇬🇧 English", value="en"),
+            app_commands.Choice(name="🇩🇪 Deutsch", value="de"),
+            app_commands.Choice(name="🇨🇿 Čeština", value="cs"),
+        ]
+    )
+    @app_commands.autocomplete(server=server_autocomplete)
+    async def server_setup(
+        self,
+        interaction: discord.Interaction,
+        language: app_commands.Choice[str] = None,
+        server: str = None,
+    ):
         if not interaction.guild:
             return await interaction.response.send_message(
                 "❌ This command must be executed within a Discord server.",
                 ephemeral=True,
             )
 
-        langue, gge_server = await get_server_config(interaction)
+        new_server = server.upper() if server else None
+        if new_server:
+            servers_info = (await load_configuration_async()).get("servers_info", {})
+            if not servers_info.get(new_server, {}).get("enabled", False):
+                langue, _ = await get_server_config(interaction)
+                msg_erreur = t(
+                    langue,
+                    "error_unsupported_server",
+                    serveur=new_server,
+                    defaut="{e_error} **Error**: The server `{serveur}` is not supported by the API at the moment.",
+                )
+                return await interaction.response.send_message(msg_erreur, ephemeral=True)
+
+        # Saved only in finish_setup: cancelling the wizard must leave the guild unchanged.
+        langue, gge_server = await get_guild_config(
+            interaction, langue=language.value if language else None, gge_server=new_server, pin=False
+        )
         wizard = ServerSetupWizard(self, interaction, langue, gge_server)
 
         await interaction.response.send_message(
