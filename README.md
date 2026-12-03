@@ -77,6 +77,9 @@
 │   ├── roue_richesses.py
 │   └── scan_serveurs.py
 ├── database
+│   ├── grafana
+│   │   ├── explorer.json
+│   │   └── overview.json
 │   └── schema.sql
 ├── locales
 │   ├── cs.json
@@ -98,6 +101,7 @@
 │   ├── test_catalog_diff.py
 │   ├── test_guild_config.py
 │   ├── test_radar_keys.py
+│   ├── test_registry_sync.py
 │   └── test_storm_active_alerts.py
 ├── Dockerfile
 ├── LICENSE
@@ -111,7 +115,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 53 files
+14 directories, 56 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
