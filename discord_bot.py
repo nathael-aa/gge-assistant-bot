@@ -1013,8 +1013,9 @@ class GGEAssistantBot(commands.Bot):
                     for name, new_data in nouveau_servers_info.items():
                         if name not in anciennes_infos:
                             nouveaux_serveurs.append(name)
-                        else:
-                            old_data = anciennes_infos[name]
+                            continue
+
+                        old_data = anciennes_infos[name]
 
                         changed_flags = []
                         if old_data.get("storm", False) != new_data["storm"]:
