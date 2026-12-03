@@ -24,6 +24,7 @@ from utils import (
     prompt_vote_if_lucky,
     setup_embed_footer,
     t,
+    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -458,8 +459,7 @@ class TargetWizard(discord.ui.View):
                 with open(path_users, encoding="utf-8") as f:
                     data = json.load(f)
             data.setdefault(self.user_id, {})["custom_rules"] = self.config
-            with open(path_users, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            write_text_atomic(path_users, json.dumps(data, indent=2, ensure_ascii=False))
             utils.clear_config_cache()
 
             if interaction and interaction.guild:

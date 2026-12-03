@@ -13,7 +13,7 @@ import discord
 from discord.ext import commands, tasks
 
 import observability as obs
-from utils import BASE_DATA_PATH, CONFIG_DIR, get_api_headers, load_configuration_async
+from utils import BASE_DATA_PATH, CONFIG_DIR, get_api_headers, load_configuration_async, write_text_atomic
 
 logger = logging.getLogger("GGE_Bot")
 
@@ -257,8 +257,7 @@ class ScanServeursCog(commands.Cog):
         }
 
         # Sauvegarde du scan complet lourd
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(output_data, f, indent=2, ensure_ascii=False)
+        write_text_atomic(filepath, json.dumps(output_data, indent=2, ensure_ascii=False))
 
         # ==========================================
         # CRÉATION DES INDEX LÉGERS (AUTOCOMPLÉTION)
@@ -269,13 +268,11 @@ class ScanServeursCog(commands.Cog):
 
             # 1. Index des Joueurs
             players_file = daily_dir / "players_autocomplete.json"
-            with open(players_file, "w", encoding="utf-8") as f:
-                json.dump(noms_joueurs, f, ensure_ascii=False)
+            write_text_atomic(players_file, json.dumps(noms_joueurs, ensure_ascii=False))
 
             # 2. Index des Alliances
             alliances_file = daily_dir / "alliances_autocomplete.json"
-            with open(alliances_file, "w", encoding="utf-8") as f:
-                json.dump(noms_alliances, f, ensure_ascii=False)
+            write_text_atomic(alliances_file, json.dumps(noms_alliances, ensure_ascii=False))
 
         except Exception as e:
             logger.error(f"❌ [Scanner] Erreur création index d'autocomplétion pour {serveur} : {e}")

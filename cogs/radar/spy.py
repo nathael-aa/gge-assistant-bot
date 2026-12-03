@@ -33,6 +33,22 @@ def _fmt_net_err(exc: Exception) -> str:
     return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
+# Fields radar_spy_task writes on tracked entries. Keep in sync when the loop starts storing a new one.
+RADAR_LOOP_FIELDS = {
+    "players": (
+        "name",
+        "last_name",
+        "last_alliance_name",
+        "last_alliance",
+        "last_might",
+        "peace_disabled_at",
+        "is_protected",
+        "last_pos",
+    ),
+    "alliances": ("name", "members"),
+}
+
+
 RANKS_MAP = {
     0: "Chef",
     1: "Représentant",
@@ -947,6 +963,16 @@ class RadarSpyMixin:
                     logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Global Movements ({serveur}) : {_fmt_net_err(e)}")
                 except Exception as e:
                     logger.error(f"❌ [Radar Spy] Erreur Global Movements ({serveur}) : {_fmt_net_err(e)}")
+
+            if changes_detected or self.users_to_purge or self.guilds_to_purge:
+                # Re-read: users may have (un)subscribed while this loop was fetching. Copy back only
+                # the tracking fields this loop writes, so their subscription changes are kept.
+                snapshot = data
+                data = await load_surveillance_async()
+                for kind, fields in RADAR_LOOP_FIELDS.items():
+                    for obj_id, fresh_info in data.get(kind, {}).items():
+                        old_info = snapshot.get(kind, {}).get(obj_id, {})
+                        fresh_info.update({k: old_info[k] for k in fields if k in old_info})
 
             if self.users_to_purge:
                 for uid in self.users_to_purge:

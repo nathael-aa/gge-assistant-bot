@@ -385,12 +385,15 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         )
 
         if modifie:
-            info["notified"] = notified
             maintenant = discord.utils.utcnow()
             freq = info.get("frequence_minutes", 5)
-            info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
-            data["sessions"][user_id] = info
-            await save_dungeons_async(data)
+            # Re-read after the API call so other users' changes made meanwhile are kept.
+            data = await load_dungeons_async()
+            fresh_info = data.get("sessions", {}).get(user_id)
+            if fresh_info and fresh_info.get("end_time") == info.get("end_time"):
+                fresh_info["notified"] = notified
+                fresh_info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
+                await save_dungeons_async(data)
 
         if cibles_list:
             await self.disable_previous_relaunch_buttons(user_id)
@@ -876,6 +879,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
 
             maintenant = discord.utils.utcnow()
             sessions_modifiees = False
+            ended_sessions = []
 
             for user_id, info in list(sessions.items()):
                 joueur = info.get("joueur", "Inconnu")
@@ -886,6 +890,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                     end_dt = datetime.fromisoformat(info["end_time"].replace("Z", "+00:00"))
                     if maintenant > end_dt:
                         session_info = data["sessions"].pop(user_id)
+                        ended_sessions.append((user_id, session_info.get("end_time")))
                         sessions_modifiees = True
                         await self.deactivate_user_views(user_id)
                         try:
@@ -966,7 +971,18 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                         )
 
             if sessions_modifiees:
-                await save_dungeons_async(data)
+                # Re-read: users may have started/stopped a session while this loop was scanning.
+                fresh = await load_dungeons_async()
+                fresh_sessions = fresh.setdefault("sessions", {})
+                # Match on end_time so a session restarted meanwhile is left untouched.
+                for user_id, end_time in ended_sessions:
+                    if fresh_sessions.get(user_id, {}).get("end_time") == end_time:
+                        del fresh_sessions[user_id]
+                for user_id, info in sessions.items():
+                    if fresh_sessions.get(user_id, {}).get("end_time") == info.get("end_time"):
+                        fresh_sessions[user_id]["next_scan"] = info.get("next_scan")
+                        fresh_sessions[user_id]["notified"] = info.get("notified", [])
+                await save_dungeons_async(fresh)
 
         except Exception as e:
             logger.error(f"❌ [Forts CRASH FATAL] : {traceback.format_exc()}")

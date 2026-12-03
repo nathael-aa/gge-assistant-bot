@@ -492,14 +492,17 @@ async def get_cached_data(serveur="E4K_FR1"):
         cache_mngr.server_data.clear()
         gc.collect()
 
-    if serveur not in cache_mngr.server_data:
-        cache_mngr.server_data[serveur] = {
+    # Local reference: another server's call may clear server_data while we await the file read.
+    entry = cache_mngr.server_data.setdefault(
+        serveur,
+        {
             "players": [],
             "players_data": {},
             "alliances": [],
             "alliance_members": {},
             "last_refresh": 0,
-        }
+        },
+    )
 
     def _lecture_lourde():
         dossier_serveur = BASE_DATA_PATH / "server_scans" / serveur
@@ -516,21 +519,19 @@ async def get_cached_data(serveur="E4K_FR1"):
             with open(latest, encoding="utf-8") as f:
                 return json.load(f).get("players", {})
         except json.JSONDecodeError as e:
-            logger.error(f"❌ [Cache] Fichier corrompu détecté pour {serveur} : {e}. Suppression du fichier...")
-            try:
-                latest.unlink()
-            except OSError as err:
-                logger.error(f"❌ [Cache] Impossible de supprimer le fichier corrompu : {err}")
+            # Never delete here: the newest scan may be valid and the error transient.
+            logger.error(f"❌ [Cache] Fichier corrompu détecté pour {serveur} ({latest.name}) : {e}")
+            obs.record_error(source="utils", scope="cache_load_corrupt", exception=e, cog="utils")
             return {}
         except Exception as e:
             logger.error(f"❌ [Cache] Erreur lors de la lecture lourde de {serveur} : {e}")
             obs.record_error(source="utils", scope="cache_load", exception=e, cog="utils")
             return {}
 
-    if time.time() - cache_mngr.server_data[serveur]["last_refresh"] > 300:
+    if time.time() - entry["last_refresh"] > 300:
         players_data = await asyncio.to_thread(_lecture_lourde)
-        cache_mngr.server_data[serveur]["players_data"] = players_data
-        cache_mngr.server_data[serveur]["players"] = list(players_data.keys())
+        entry["players_data"] = players_data
+        entry["players"] = list(players_data.keys())
 
         alliances_set = set()
         alliance_members = {}
@@ -544,11 +545,11 @@ async def get_cached_data(serveur="E4K_FR1"):
                     alliance_members[a_name] = []
                 alliance_members[a_name].append(p_name)
 
-        cache_mngr.server_data[serveur]["alliances"] = list(alliances_set)
-        cache_mngr.server_data[serveur]["alliance_members"] = alliance_members
-        cache_mngr.server_data[serveur]["last_refresh"] = time.time()
+        entry["alliances"] = list(alliances_set)
+        entry["alliance_members"] = alliance_members
+        entry["last_refresh"] = time.time()
 
-    return cache_mngr.server_data[serveur]
+    return entry
 
 
 async def find_player_in_cache(serveur: str, player_name: str):
@@ -879,6 +880,48 @@ async def generer_rapport_alliance_embed(
 
 
 # ==========================================
+# 🔄 DIFF DU CATALOGUE DES SERVEURS
+# ==========================================
+
+
+def diff_server_catalog(old_info: dict, new_info: dict):
+    """Compare the stored server catalog with a fresh one.
+
+    A storm/fortress switch-off must show up on two syncs in a row before it counts, so a single bad
+    API answer can't wipe everyone's subscriptions. Returns
+    (info_to_store, new_servers, change_lines, to_clean) with to_clean = {"storm": [...], "fortress": [...]}.
+    """
+    info_to_store, new_servers, change_lines = {}, [], []
+    to_clean = {"storm": [], "fortress": []}
+
+    for name, new in new_info.items():
+        new = dict(new)
+        info_to_store[name] = new
+        old = old_info.get(name)
+        if old is None:
+            new_servers.append(name)
+            continue
+
+        flags = []
+        for key, label in (("storm", "Storm"), ("fortress", "Fortress"), ("advanced_castle", "Advanced Castle")):
+            was_on = old.get(key, False)
+            if key in to_clean and was_on and not new[key]:
+                if not old.get(f"{key}_off_pending"):
+                    # First sighting: keep the module on and let the next sync confirm it.
+                    new[key] = True
+                    new[f"{key}_off_pending"] = True
+                    continue
+                to_clean[key].append(name)
+            if was_on != new[key]:
+                flags.append(f"{label}: {'✅ Activé' if new[key] else '❌ Désactivé'}")
+
+        if flags:
+            change_lines.append(f"• **{name}** ➔ " + " | ".join(flags))
+
+    return info_to_store, new_servers, change_lines, to_clean
+
+
+# ==========================================
 # 🌍 CORRESPONDANCE DES SERVEURS (FLY.DEV)
 # ==========================================
 FLYDEV_MAPPING = {
@@ -1197,9 +1240,12 @@ def _json_read_sync(path):
         return json.load(f)
 
 
-def _text_write_sync(path, payload: str):
-    with open(path, "w", encoding="utf-8") as f:
+def write_text_atomic(path, payload: str):
+    # Write to a temp file then swap: a crash mid-write leaves the old file intact instead of a truncated one.
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(payload)
+    os.replace(tmp, path)
 
 
 async def async_json_load(path):
@@ -1208,7 +1254,7 @@ async def async_json_load(path):
 
 async def async_json_dump(path, data, indent=4, ensure_ascii=False):
     payload = json.dumps(data, indent=indent, ensure_ascii=ensure_ascii)
-    await asyncio.to_thread(_text_write_sync, path, payload)
+    await asyncio.to_thread(write_text_atomic, path, payload)
 
 
 # ==========================================

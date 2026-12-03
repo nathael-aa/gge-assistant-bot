@@ -19,6 +19,7 @@ from aiohttp import web
 from discord.ext import commands, tasks
 
 import observability as obs
+from cogs.iles_orageuses import load_storm_config, save_storm_config
 from emojis import sync_and_load_emojis
 from utils import (
     BOT_VERSION,
@@ -29,15 +30,20 @@ from utils import (
     SERVEURS_DIR,
     TOKEN,
     TOPGG_TOKEN,
+    async_json_load,
     cache_mngr,
     charger_langues,
+    diff_server_catalog,
     get_api_headers,
     get_server_config,
     load_blocks_async,
+    load_dungeons_async,
     load_maintenance,
     load_surveillance_async,
+    save_dungeons_async,
     save_surveillance_async,
     t,
+    write_text_atomic,
 )
 
 
@@ -529,8 +535,7 @@ class GGEAssistantBot(commands.Bot):
                     modified = True
 
                 if modified:
-                    with open(filepath, "w", encoding="utf-8") as f:
-                        json.dump(data, f, indent=4, ensure_ascii=False)
+                    write_text_atomic(filepath, json.dumps(data, indent=4, ensure_ascii=False))
                 return modified
             except Exception as e:
                 logger.error(f"❌ [Purge] Erreur nettoyage {filepath.name} pour {guild_id_str} : {e}")
@@ -817,8 +822,7 @@ class GGEAssistantBot(commands.Bot):
         votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
 
         try:
-            with open(VOTES_FILE, "w", encoding="utf-8") as f:
-                json.dump(votes_data, f, indent=4)
+            write_text_atomic(VOTES_FILE, json.dumps(votes_data, indent=4))
         except Exception as e:
             logger.error(f"❌ [Webhook] Erreur lors de la sauvegarde : {e}")
             obs.record_error(source="webhook", scope="topgg_save", exception=e, cog="core")
@@ -923,8 +927,7 @@ class GGEAssistantBot(commands.Bot):
 
             if updated:
                 try:
-                    with open(VOTES_FILE, "w", encoding="utf-8") as f:
-                        json.dump(votes_data, f, indent=4)
+                    write_text_atomic(VOTES_FILE, json.dumps(votes_data, indent=4))
                     logger.info("✅ [Top.gg] Base des votes mise à jour via API v1 (Boucliers 7j attribués/nettoyés).")
                 except Exception as e:
                     logger.error(f"❌ [Top.gg] Impossible de sauvegarder votes.json : {e}")
@@ -1007,48 +1010,30 @@ class GGEAssistantBot(commands.Bot):
                                 "api_name": api_name,
                             }
 
-                    nouveaux_serveurs = []
-                    changements_features = []
+                    nouveau_servers_info, nouveaux_serveurs, changements_features, to_clean = diff_server_catalog(
+                        anciennes_infos, nouveau_servers_info
+                    )
 
-                    for name, new_data in nouveau_servers_info.items():
-                        if name not in anciennes_infos:
-                            nouveaux_serveurs.append(name)
-                            continue
-
-                        old_data = anciennes_infos[name]
-
-                        changed_flags = []
-                        if old_data.get("storm", False) != new_data["storm"]:
-                            etat = "✅ Activé" if new_data["storm"] else "❌ Désactivé"
-                            changed_flags.append(f"Storm: {etat}")
-
-                        if old_data.get("fortress", False) != new_data["fortress"]:
-                            etat = "✅ Activé" if new_data["fortress"] else "❌ Désactivé"
-                            changed_flags.append(f"Fortress: {etat}")
-
-                        if old_data.get("advanced_castle", False) != new_data["advanced_castle"]:
-                            etat = "✅ Activé" if new_data["advanced_castle"] else "❌ Désactivé"
-                            changed_flags.append(f"Advanced Castle: {etat}")
-
-                        if changed_flags:
-                            changements_features.append(f"• **{name}** ➔ " + " | ".join(changed_flags))
-
+                    for name in nouveau_servers_info:
                         # ==========================================
                         # 🧹 NETTOYAGE DES ABONNEMENTS TEMPÊTES
                         # ==========================================
-                        if old_data.get("storm", False) and not new_data["storm"]:
+                        if name in to_clean["storm"]:
                             try:
-                                storm_file = Path("data/serveurs/storm_alerts.json")
-                                if storm_file.exists():
-                                    with open(storm_file, encoding="utf-8") as fs:
-                                        storm_data = json.load(fs)
-
-                                    guilds_modified = False
-                                    guilds_to_remove = []
-
-                                    for gid, config in storm_data.get("guilds", {}).items():
-                                        if config.get("gge_server") == name:
-                                            guilds_to_remove.append((gid, config))
+                                # Load, remove, save with no Discord await in between so commands can't be overwritten.
+                                storm_data = await load_storm_config()
+                                guilds_to_remove = [
+                                    (gid, config)
+                                    for gid, config in storm_data.get("guilds", {}).items()
+                                    if config.get("gge_server") == name
+                                ]
+                                if guilds_to_remove:
+                                    for gid, _ in guilds_to_remove:
+                                        del storm_data["guilds"][gid]
+                                    await save_storm_config(storm_data)
+                                    logger.info(
+                                        f"🧹 [XML Sync] Nettoyage : {len(guilds_to_remove)} serveurs Discord désabonnés du radar tempête pour {name}."
+                                    )
 
                                     for gid, config in guilds_to_remove:
                                         channel_id = config.get("channel_id")
@@ -1076,48 +1061,49 @@ class GGEAssistantBot(commands.Bot):
                                                 self.loop.create_task(channel.send(embed=embed))
                                         except Exception:
                                             pass
-
-                                        del storm_data["guilds"][gid]
-                                        guilds_modified = True
-
-                                    if guilds_modified:
-                                        with open(storm_file, "w", encoding="utf-8") as fs:
-                                            json.dump(storm_data, fs, indent=4, ensure_ascii=False)
-                                        logger.info(
-                                            f"🧹 [XML Sync] Nettoyage : {len(guilds_to_remove)} serveurs Discord désabonnés du radar tempête pour {name}."
-                                        )
                             except Exception as e:
                                 logger.error(f"❌ [XML Sync] Erreur nettoyage tempêtes pour {name} : {e}")
 
                         # ==========================================
                         # 🧹 NETTOYAGE DES SESSIONS FORTERESSES
                         # ==========================================
-                        if old_data.get("fortress", False) and not new_data["fortress"]:
+                        if name in to_clean["fortress"]:
                             try:
-                                fortress_file = JOUEURS_DIR / "forteresses_sessions.json"
-                                if fortress_file.exists():
-                                    with open(fortress_file, encoding="utf-8") as fs:
-                                        fort_data = json.load(fs)
+                                # Load, remove, save with no Discord await in between so commands can't be overwritten.
+                                fort_data = await load_dungeons_async()
+                                users_to_remove = [
+                                    uid
+                                    for uid, config in fort_data.get("sessions", {}).items()
+                                    if (config.get("serveur") or config.get("gge_server")) == name
+                                ]
+                                if users_to_remove:
+                                    for uid in users_to_remove:
+                                        del fort_data["sessions"][uid]
+                                    await save_dungeons_async(fort_data)
+                                    logger.info(
+                                        f"🧹 [XML Sync] Nettoyage : {len(users_to_remove)} sessions forteresses arrêtées pour {name}."
+                                    )
 
-                                    sessions_modified = False
-                                    users_to_remove = []
-
-                                    for uid, config in fort_data.get("sessions", {}).items():
-                                        srv = config.get("serveur") or config.get("gge_server")
-                                        if srv == name:
-                                            users_to_remove.append(uid)
+                                    users_data = {}
+                                    path_users = CONFIG_DIR / "users.json"
+                                    if path_users.exists():
+                                        try:
+                                            users_data = await async_json_load(path_users)
+                                        except Exception:
+                                            pass
 
                                     for uid in users_to_remove:
+                                        langue_user = users_data.get(uid, {}).get("langue", "fr")
                                         try:
                                             user = self.get_user(int(uid)) or await self.fetch_user(int(uid))
                                             if user:
                                                 titre = t(
-                                                    "fr",
+                                                    langue_user,
                                                     "bot_alert_fortress_disabled_title",
                                                     defaut="⚠️ Fin du Radar Forteresses",
                                                 )
                                                 desc = t(
-                                                    "fr",
+                                                    langue_user,
                                                     "bot_alert_fortress_disabled_desc",
                                                     server=name,
                                                     defaut=f"Le serveur de jeu **{name}** ne gère plus les forteresses (ou a été désactivé par l'API).\nTon radar automatique vient d'être arrêté en arrière-plan.",
@@ -1128,21 +1114,12 @@ class GGEAssistantBot(commands.Bot):
                                                 self.loop.create_task(user.send(embed=embed))
                                         except Exception:
                                             pass
-
-                                        del fort_data["sessions"][uid]
-                                        sessions_modified = True
-
-                                    if sessions_modified:
-                                        with open(fortress_file, "w", encoding="utf-8") as fs:
-                                            json.dump(fort_data, fs, indent=4, ensure_ascii=False)
-                                        logger.info(
-                                            f"🧹 [XML Sync] Nettoyage : {len(users_to_remove)} sessions forteresses arrêtées pour {name}."
-                                        )
                             except Exception as e:
                                 logger.error(f"❌ [XML Sync] Erreur nettoyage forteresses pour {name} : {e}")
 
-                    with open(cache_file, "w", encoding="utf-8") as f:
-                        json.dump({"servers_info": nouveau_servers_info}, f, indent=4, ensure_ascii=False)
+                    write_text_atomic(
+                        cache_file, json.dumps({"servers_info": nouveau_servers_info}, indent=4, ensure_ascii=False)
+                    )
 
                     logger.info(
                         f"🔄 [XML Sync] Cache dynamique des serveurs mis à jour avec {len(nouveau_servers_info)} serveurs."

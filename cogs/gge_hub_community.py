@@ -18,6 +18,7 @@ from utils import (
     get_server_config,
     setup_embed_footer,
     t,
+    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -44,8 +45,7 @@ async def load_hub_config():
 
 async def save_hub_config(data):
     try:
-        with open(HUB_CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4, ensure_ascii=False)
+        write_text_atomic(HUB_CONFIG_FILE, json.dumps(data, indent=4, ensure_ascii=False))
     except Exception as e:
         logger.error(f"❌ [Hub] Erreur écriture fichier config hub : {e}")
 

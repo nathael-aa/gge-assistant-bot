@@ -22,6 +22,7 @@ from utils import (
     get_server_config,
     setup_embed_footer,
     t,
+    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -125,8 +126,7 @@ async def load_calendrier_async():
 
 async def save_calendrier_async(data):
     try:
-        with open(CALENDRIER_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        write_text_atomic(CALENDRIER_FILE, json.dumps(data, indent=2, ensure_ascii=False))
     except Exception as e:
         logger.error(f"❌ [Calendar] Erreur d'écriture du fichier calendrier.json : {e}")
 

@@ -31,6 +31,7 @@ from utils import (
     prompt_vote_if_lucky,
     setup_embed_footer,
     t,
+    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -64,8 +65,7 @@ async def load_storm_config():
 async def save_storm_config(data):
     def _write():
         os.makedirs(os.path.dirname(STORM_CONFIG_PATH), exist_ok=True)
-        with open(STORM_CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4, ensure_ascii=False)
+        write_text_atomic(STORM_CONFIG_PATH, json.dumps(data, indent=4, ensure_ascii=False))
 
     await asyncio.to_thread(_write)
 
@@ -1885,20 +1885,8 @@ class IlesOrageusesCog(commands.Cog):
                                             f"⚠️ [Storms Alerts] Erreur envoi Fort sur {fort_channel_id} : {_fmt_net_err(e)}"
                                         )
 
-            for gid, module_type in guilds_to_purge:
-                if gid in data.get("guilds", {}):
-                    if module_type == "isle":
-                        for k in ("isle_channel_id", "isle_ping_small", "isle_ping_big", "isle_ping_role"):
-                            data["guilds"][gid].pop(k, None)
-                    elif module_type == "fort":
-                        for k in ("fort_channel_id", "fort_min_level", "fort_ping_role"):
-                            data["guilds"][gid].pop(k, None)
-                    if not data["guilds"][gid].get("isle_channel_id") and not data["guilds"][gid].get(
-                        "fort_channel_id"
-                    ):
-                        del data["guilds"][gid]
-                    modifie = True
-                    logger.info(f"🧹 [Storms Alerts] Abonnement {module_type} purgé (salon inaccessible) pour {gid}.")
+            if guilds_to_purge:
+                modifie = True
 
             # ==========================================
             # 🔄 MISE À JOUR DES ANCIENS MESSAGES
@@ -1999,9 +1987,28 @@ class IlesOrageusesCog(commands.Cog):
             self.active_alerts = alerts_to_keep
 
             if modifie:
-                if len(notified) > 200:
-                    notified = notified[-200:]
-                data["notified"] = notified
+                # Re-read: setup/stop commands may have saved while this loop was sending, don't overwrite them.
+                data = await load_storm_config()
+                fresh_notified = data.get("notified", [])
+                fresh_notified += [uid for uid in notified if uid not in fresh_notified]
+                data["notified"] = fresh_notified[-200:]
+
+                for gid, module_type in guilds_to_purge:
+                    if gid in data.get("guilds", {}):
+                        if module_type == "isle":
+                            for k in ("isle_channel_id", "isle_ping_small", "isle_ping_big", "isle_ping_role"):
+                                data["guilds"][gid].pop(k, None)
+                        elif module_type == "fort":
+                            for k in ("fort_channel_id", "fort_min_level", "fort_ping_role"):
+                                data["guilds"][gid].pop(k, None)
+                        if not data["guilds"][gid].get("isle_channel_id") and not data["guilds"][gid].get(
+                            "fort_channel_id"
+                        ):
+                            del data["guilds"][gid]
+                        logger.info(
+                            f"🧹 [Storms Alerts] Abonnement {module_type} purgé (salon inaccessible) pour {gid}."
+                        )
+
                 await save_storm_config(data)
 
         except Exception as e:

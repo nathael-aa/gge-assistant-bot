@@ -15,6 +15,7 @@ from utils import (
     async_json_load,
     save_maintenance_async,
     t,
+    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -525,8 +526,7 @@ class AdminSystem(commands.Cog):
                     config_data.pop("servers", None)
 
                     def _write_config():
-                        with open(config_file, "w", encoding="utf-8") as f:
-                            json.dump(config_data, f, indent=4, ensure_ascii=False)
+                        write_text_atomic(config_file, json.dumps(config_data, indent=4, ensure_ascii=False))
 
                     await asyncio.to_thread(_write_config)
 

@@ -23,8 +23,25 @@ production/
 .DS_Store
 .vscode
 docker-compose.yaml
+docker-compose.local.yaml
 
 # ----------------------------------
 # ⚙️ AUTRES FICHIERS GÉNÉRÉS
 # ----------------------------------
 commands.json
+*.tmp
+
+# ----------------------------------
+# 🧪 ENVIRONNEMENT DE DEV LOCAL
+# ----------------------------------
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# ----------------------------------
+# 🤖 OUTILLAGE IA (CLAUDE / GRAPHIFY)
+# ----------------------------------
+CLAUDE.md
+.claude/
+.graphifyignore
+graphify-out/
