@@ -1,0 +1,2722 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Raw rows behind the gge-assistant overview: log lines, command interactions with their arguments, outbound HTTP calls, exceptions with tracebacks, and a trace timeline that stitches all of them back together for one interaction.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": 15,
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "gge-assistant overview",
+      "tooltip": "KPIs and trends",
+      "type": "link",
+      "url": "/d/gge-assistant-overview/gge-assistant-overview"
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Rows matching every filter above, including the free-text one.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT count() AS lines\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Log lines",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "id": 101,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT countIf(level = 'WARNING') AS warnings\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Warnings",
+      "type": "stat",
+      "description": "WARNING lines matching every filter above."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "id": 102,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT countIf(level IN ('ERROR', 'CRITICAL')) AS errors\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Errors and worse",
+      "type": "stat",
+      "description": "ERROR and CRITICAL lines matching every filter above."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "A trace id ties one command to every log line, HTTP call and exception it produced.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      },
+      "id": 103,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT uniqExactIf(trace_id, trace_id != '') AS traces\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Distinct traces",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      },
+      "id": 104,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT uniqExact(module) AS modules\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Modules touched",
+      "type": "stat",
+      "description": "Python modules that wrote at least one matching line."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "id": 105,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT uniqExactIf(user_id, user_id != 0) AS users\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)",
+          "refId": "A"
+        }
+      ],
+      "title": "Users seen",
+      "type": "stat",
+      "description": "Distinct Discord accounts attached to a matching line. Only lines logged inside a command carry one."
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "id": 121,
+      "panels": [],
+      "title": "Logs",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "id": 106,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "timeseries",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS t,\n  level AS metric,\n  count() AS lines\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)\nGROUP BY t, metric\nORDER BY t",
+          "refId": "A"
+        }
+      ],
+      "title": "Log volume by level",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Category is the [TAG] the bot already puts in front of its own messages - [COMMANDE], [Radar Spy] and the rest. none means the line carried no tag.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "id": 107,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "timeseries",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS t,\n  if(category = '', 'none', category) AS metric,\n  count() AS lines\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)\nGROUP BY t, metric\nORDER BY t\nLIMIT 5000",
+          "refId": "A"
+        }
+      ],
+      "title": "Log volume by category",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Newest first, capped at 500 rows. Narrow it with the level, category and message filters above rather than by scrolling. Click a trace id to pin the whole trace.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this trace in the explorer",
+                    "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "message"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 620
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "level"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "CRITICAL": {
+                        "color": "dark-red",
+                        "index": 4
+                      },
+                      "DEBUG": {
+                        "color": "text",
+                        "index": 0
+                      },
+                      "ERROR": {
+                        "color": "red",
+                        "index": 3
+                      },
+                      "INFO": {
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "WARNING": {
+                        "color": "orange",
+                        "index": 2
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "id": 108,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": true,
+        "showHeader": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  ts,\n  level,\n  if(category = '', '-', category) AS category,\n  concat(module, '.', func, ':', toString(line)) AS location,\n  message,\n  gge_server,\n  user_id,\n  guild_id,\n  instance,\n  trace_id\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)\nORDER BY ts DESC\nLIMIT 500",
+          "refId": "A"
+        }
+      ],
+      "title": "Log lines",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text"
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lines"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "gradient",
+                  "type": "gauge",
+                  "valueDisplayMode": "color"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlYlRd"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "errors"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text"
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 109,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": true,
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "4.14.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  if(category = '', 'none', category) AS category,\n  count() AS lines,\n  countIf(level = 'WARNING') AS warnings,\n  countIf(level IN ('ERROR', 'CRITICAL')) AS errors,\n  uniqExact(module) AS modules,\n  max(ts) AS last_seen\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)\nGROUP BY category\nORDER BY lines DESC\nLIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "title": "Categories",
+      "type": "table",
+      "description": "Lines per [TAG], with their warnings and errors."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Which function is doing the talking.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text"
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lines"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "gradient",
+                  "type": "gauge",
+                  "valueDisplayMode": "color"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlYlRd"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "errors"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text"
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "id": 110,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": true,
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "4.14.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  module,\n  func,\n  count() AS lines,\n  countIf(level IN ('ERROR', 'CRITICAL')) AS errors,\n  max(ts) AS last_seen\nFROM gge_assistant_bot.logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND match(level, '^(${level:regex})$')\n  AND match(category, '^(${category:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(message, '${search}') > 0)\nGROUP BY module, func\nORDER BY lines DESC\nLIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "title": "Modules",
+      "type": "table"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 35
+      },
+      "id": 122,
+      "panels": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "One row per interaction, with the arguments it was called with. The free-text box matches the command name, the error message, the guild and the user.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "trace_id"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Open this trace in the explorer",
+                        "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "duration_ms"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ms"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "api_time_ms"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ms"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "status"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "params"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 300
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 13,
+            "w": 24,
+            "x": 0,
+            "y": 36
+          },
+          "id": 111,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  command,\n  status,\n  if(deny_reason = '', '-', deny_reason) AS deny_reason,\n  duration_ms,\n  api_calls,\n  api_time_ms,\n  user_name,\n  if(is_dm = 1, 'DM', guild_name) AS location,\n  lang,\n  gge_server,\n  params,\n  if(error_message = '', '-', error_message) AS error_message,\n  trace_id\nFROM gge_assistant_bot.command_logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(command, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0\n       OR positionCaseInsensitive(guild_name, '${search}') > 0\n       OR positionCaseInsensitive(user_name, '${search}') > 0)\nORDER BY ts DESC\nLIMIT 500",
+              "refId": "A"
+            }
+          ],
+          "title": "Command log",
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "What people actually type: which player names, which servers, which options. This is the table that answers whether a parameter is worth keeping.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "uses"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "mode": "gradient",
+                      "type": "gauge",
+                      "valueDisplayMode": "color"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "continuous-BlYlRd"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 49
+          },
+          "id": 112,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  command,\n  entry.1 AS param,\n  entry.2 AS value,\n  count() AS uses,\n  uniqExact(user_id) AS users\nFROM (\n  SELECT command, user_id, arrayJoin(params) AS entry\n  FROM gge_assistant_bot.command_logs\n  WHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(command, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0\n       OR positionCaseInsensitive(guild_name, '${search}') > 0\n       OR positionCaseInsensitive(user_name, '${search}') > 0)\n)\nGROUP BY command, param, value\nORDER BY uses DESC\nLIMIT 200",
+              "refId": "A"
+            }
+          ],
+          "title": "Argument values",
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "api_share_pct tells you whether the command was slow because an upstream was slow, or because of us.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "trace_id"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Open this trace in the explorer",
+                        "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "duration_ms"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "mode": "gradient",
+                      "type": "gauge",
+                      "valueDisplayMode": "color"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "continuous-BlYlRd"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "api_time_ms"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ms"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "api_share_pct"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percent"
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 49
+          },
+          "id": 113,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  command,\n  duration_ms,\n  api_calls,\n  api_time_ms,\n  round(100 * api_time_ms / greatest(duration_ms, 1), 1) AS api_share_pct,\n  status,\n  user_name,\n  trace_id\nFROM gge_assistant_bot.command_logs\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(command, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0\n       OR positionCaseInsensitive(guild_name, '${search}') > 0\n       OR positionCaseInsensitive(user_name, '${search}') > 0)\nORDER BY duration_ms DESC\nLIMIT 100",
+              "refId": "A"
+            }
+          ],
+          "title": "Slowest commands",
+          "type": "table"
+        }
+      ],
+      "title": "Commands",
+      "type": "row"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "id": 123,
+      "panels": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "Every call the bot made, with the query string it sent. caller is the command when a user triggered it, the task name when a loop did.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "trace_id"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Open this trace in the explorer",
+                        "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "duration_ms"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ms"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "response_bytes"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "status_code"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "green"
+                        },
+                        {
+                          "color": "orange",
+                          "value": 400
+                        },
+                        {
+                          "color": "red",
+                          "value": 500
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "query"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 260
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 13,
+            "w": 24,
+            "x": 0,
+            "y": 37
+          },
+          "id": 114,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  service,\n  method,\n  endpoint,\n  status_code,\n  duration_ms,\n  if(rate_limited = 1, 'yes', '') AS rate_limited,\n  if(not_modified = 1, 'yes', '') AS cached_304,\n  response_bytes,\n  origin,\n  if(command = '', task_name, command) AS caller,\n  gge_server,\n  query,\n  if(error_message = '', '-', error_message) AS error_message,\n  trace_id\nFROM gge_assistant_bot.api_requests\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(endpoint, '${search}') > 0\n       OR positionCaseInsensitive(host, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0)\nORDER BY ts DESC\nLIMIT 500",
+              "refId": "A"
+            }
+          ],
+          "title": "Outbound HTTP calls",
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "trace_id"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Open this trace in the explorer",
+                        "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "duration_ms"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "mode": "gradient",
+                      "type": "gauge",
+                      "valueDisplayMode": "color"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "continuous-BlYlRd"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "response_bytes"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 50
+          },
+          "id": 115,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  service,\n  endpoint,\n  status_code,\n  duration_ms,\n  response_bytes,\n  origin,\n  trace_id\nFROM gge_assistant_bot.api_requests\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(endpoint, '${search}') > 0\n       OR positionCaseInsensitive(host, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0)\nORDER BY duration_ms DESC\nLIMIT 100",
+              "refId": "A"
+            }
+          ],
+          "title": "Slowest calls",
+          "type": "table",
+          "description": "The 100 slowest outbound calls matching the filters."
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "Which pages, servers and filters the bot asks the upstreams for.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "calls"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "mode": "gradient",
+                      "type": "gauge",
+                      "valueDisplayMode": "color"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "continuous-BlYlRd"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 50
+          },
+          "id": 116,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  service,\n  endpoint,\n  q.1 AS param,\n  q.2 AS value,\n  count() AS calls\nFROM (\n  SELECT service, endpoint, arrayJoin(query) AS q\n  FROM gge_assistant_bot.api_requests\n  WHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(endpoint, '${search}') > 0\n       OR positionCaseInsensitive(host, '${search}') > 0\n       OR positionCaseInsensitive(error_message, '${search}') > 0)\n)\nGROUP BY service, endpoint, param, value\nORDER BY calls DESC\nLIMIT 200",
+              "refId": "A"
+            }
+          ],
+          "title": "Query parameters sent",
+          "type": "table"
+        }
+      ],
+      "title": "Outbound HTTP",
+      "type": "row"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 124,
+      "panels": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "The free-text box searches the traceback too, so a frame name or a file name finds every crash that went through it.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "trace_id"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Open this trace in the explorer",
+                        "url": "/d/gge-assistant-explorer/gge-assistant-explorer?var-trace=${__value.raw}&${__url_time_range}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "exc_message"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 420
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "severity"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "color-text"
+                    }
+                  },
+                  {
+                    "id": "thresholds",
+                    "value": {
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "thresholds"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 11,
+            "w": 24,
+            "x": 0,
+            "y": 38
+          },
+          "id": 117,
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  severity,\n  source,\n  scope,\n  exc_type,\n  exc_message,\n  fingerprint,\n  cog,\n  command,\n  gge_server,\n  user_id,\n  guild_id,\n  params,\n  if(notified = 1, 'yes', '') AS notified,\n  trace_id\nFROM gge_assistant_bot.errors\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(exc_message, '${search}') > 0\n       OR positionCaseInsensitive(traceback, '${search}') > 0\n       OR positionCaseInsensitive(exc_type, '${search}') > 0)\nORDER BY ts DESC\nLIMIT 200",
+              "refId": "A"
+            }
+          ],
+          "title": "Exceptions",
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "description": "Full stack traces, newest first. Widen the traceback column or open the row inspector to read one.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": false
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text"
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "traceback"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 1100
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 49
+          },
+          "id": 118,
+          "options": {
+            "cellHeight": "auto",
+            "enablePagination": false,
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "4.14.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "clickhouse"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "meta": {
+                "builderOptions": {
+                  "columns": [],
+                  "database": "gge_assistant_bot",
+                  "limit": 1000,
+                  "mode": "list",
+                  "queryType": "table",
+                  "table": ""
+                }
+              },
+              "pluginVersion": "4.14.0",
+              "queryType": "table",
+              "rawSql": "SELECT\n  ts,\n  exc_type,\n  fingerprint,\n  traceback\nFROM gge_assistant_bot.errors\nWHERE $__timeFilter(ts)\n  AND match(instance, '^(${instance:regex})$')\n  AND match(gge_server, '^(${gge_server:regex})$')\n  AND ('${trace}' = '' OR trace_id = '${trace}')\n  AND ('${user}' = '' OR user_id = toUInt64OrZero('${user}'))\n  AND ('${search}' = '' OR positionCaseInsensitive(exc_message, '${search}') > 0\n       OR positionCaseInsensitive(traceback, '${search}') > 0\n       OR positionCaseInsensitive(exc_type, '${search}') > 0)\nORDER BY ts DESC\nLIMIT 25",
+              "refId": "A"
+            }
+          ],
+          "title": "Tracebacks",
+          "type": "table"
+        }
+      ],
+      "title": "Exceptions",
+      "type": "row"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 125,
+      "panels": [],
+      "title": "Trace timeline",
+      "type": "row"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "id": 119,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "Paste a **trace id** into the *Trace* box at the top - every log line, command, HTTP call, exception and alert carrying it is stitched back together below, in order.\n\nTrace ids are clickable in the *Latest errors*, *Log lines*, *Command log* and *Outbound HTTP calls* tables, and in the overview dashboard. The table stays empty until a trace is set.",
+        "mode": "markdown"
+      },
+      "pluginVersion": "12.2.0",
+      "title": "How to use this",
+      "transparent": true,
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "One trace, every table, in chronological order. The gaps between the http rows are where the time went.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text"
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "kind"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "alert": {
+                        "color": "green",
+                        "index": 4
+                      },
+                      "command": {
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "error": {
+                        "color": "red",
+                        "index": 3
+                      },
+                      "http": {
+                        "color": "purple",
+                        "index": 2
+                      },
+                      "log": {
+                        "color": "text",
+                        "index": 0
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "detail"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 43
+      },
+      "id": 120,
+      "options": {
+        "cellHeight": "auto",
+        "enablePagination": false,
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "4.14.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT ts, kind, detail\nFROM (\n  SELECT ts, 'log' AS kind, concat('[', level, '] ', message) AS detail\n  FROM gge_assistant_bot.logs WHERE '${trace}' != '' AND trace_id = '${trace}'\n  UNION ALL\n  SELECT ts, 'command' AS kind,\n         concat(command, ' -> ', status, ' in ', toString(duration_ms), ' ms') AS detail\n  FROM gge_assistant_bot.command_logs WHERE '${trace}' != '' AND trace_id = '${trace}'\n  UNION ALL\n  SELECT ts, 'http' AS kind,\n         concat(method, ' ', service, ' ', endpoint, ' -> ', toString(status_code),\n                ' in ', toString(duration_ms), ' ms') AS detail\n  FROM gge_assistant_bot.api_requests WHERE '${trace}' != '' AND trace_id = '${trace}'\n  UNION ALL\n  SELECT ts, 'error' AS kind, concat(exc_type, ': ', exc_message) AS detail\n  FROM gge_assistant_bot.errors WHERE '${trace}' != '' AND trace_id = '${trace}'\n  UNION ALL\n  SELECT ts, 'alert' AS kind,\n         concat(source, '/', alert_type, ' -> ', toString(delivered), '/', toString(recipients),\n                ' delivered') AS detail\n  FROM gge_assistant_bot.alerts WHERE '${trace}' != '' AND trace_id = '${trace}'\n)\nORDER BY ts\nLIMIT 1000",
+          "refId": "A"
+        }
+      ],
+      "title": "Trace timeline",
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "refresh": false,
+  "schemaVersion": 42,
+  "tags": [
+    "gge-assistant",
+    "Partner",
+    "Logs"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT instance\nFROM gge_assistant_bot.logs\nWHERE ts >= now() - INTERVAL 7 DAY AND instance != ''\nGROUP BY instance\nORDER BY max(ts) DESC",
+        "includeAll": true,
+        "label": "Instance",
+        "multi": true,
+        "name": "instance",
+        "options": [],
+        "query": {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT instance\nFROM gge_assistant_bot.logs\nWHERE ts >= now() - INTERVAL 7 DAY AND instance != ''\nGROUP BY instance\nORDER BY max(ts) DESC",
+          "refId": "tempvar"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "$__all"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "description": "Python logging level of the line. Applies to the Logs row only.",
+        "includeAll": true,
+        "label": "Level",
+        "multi": true,
+        "name": "level",
+        "options": [
+          {
+            "selected": false,
+            "text": "DEBUG",
+            "value": "DEBUG"
+          },
+          {
+            "selected": false,
+            "text": "INFO",
+            "value": "INFO"
+          },
+          {
+            "selected": false,
+            "text": "WARNING",
+            "value": "WARNING"
+          },
+          {
+            "selected": false,
+            "text": "ERROR",
+            "value": "ERROR"
+          },
+          {
+            "selected": false,
+            "text": "CRITICAL",
+            "value": "CRITICAL"
+          }
+        ],
+        "query": "DEBUG,INFO,WARNING,ERROR,CRITICAL",
+        "type": "custom"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT category\nFROM gge_assistant_bot.logs\nWHERE ts >= now() - INTERVAL 7 DAY AND category != ''\nGROUP BY category\nORDER BY count() DESC",
+        "description": "The [TAG] the bot writes in front of its own messages. Applies to the Logs row only.",
+        "includeAll": true,
+        "label": "Category",
+        "multi": true,
+        "name": "category",
+        "options": [],
+        "query": {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT category\nFROM gge_assistant_bot.logs\nWHERE ts >= now() - INTERVAL 7 DAY AND category != ''\nGROUP BY category\nORDER BY count() DESC",
+          "refId": "tempvar"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT gge_server\nFROM gge_assistant_bot.command_logs\nWHERE ts >= now() - INTERVAL 30 DAY AND gge_server != ''\nGROUP BY gge_server\nORDER BY count() DESC",
+        "includeAll": true,
+        "label": "Game server",
+        "multi": true,
+        "name": "gge_server",
+        "options": [],
+        "query": {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT gge_server\nFROM gge_assistant_bot.command_logs\nWHERE ts >= now() - INTERVAL 30 DAY AND gge_server != ''\nGROUP BY gge_server\nORDER BY count() DESC",
+          "refId": "tempvar"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "description": "Case-insensitive substring. Matches the message in Logs, the command and error in Commands, the endpoint and host in Outbound HTTP, and the exception and its traceback in Exceptions. Empty means no filter.",
+        "label": "Contains",
+        "name": "search",
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "query": "",
+        "type": "textbox"
+      },
+      {
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "description": "Pin one trace across every table. Fills the Trace timeline row. Empty means no filter.",
+        "label": "Trace id",
+        "name": "trace",
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "query": "",
+        "type": "textbox"
+      },
+      {
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "description": "Numeric id. Empty means no filter.",
+        "label": "Discord user id",
+        "name": "user",
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "query": "",
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "6h",
+      "12h",
+      "1d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "[gge-assistant] Explorer",
+  "uid": "gge-assistant-explorer",
+  "version": 1
+}

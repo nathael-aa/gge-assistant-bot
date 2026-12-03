@@ -4,9 +4,12 @@ import asyncio
 import logging
 import os
 import time
+from datetime import datetime
+
+from discord.ext.tasks import Loop
 
 from . import recorders
-from .client import INTERNAL_LOGGER_NAME, ClickHouseClient
+from .client import INTERNAL_LOGGER_NAME, ClickHouseClient, ch_datetime
 from .config import ClickHouseSettings
 from .handler import ClickHouseLogHandler
 from .http_tracing import HttpTracer, instrument_aiohttp
@@ -19,24 +22,39 @@ _handler: ClickHouseLogHandler | None = None
 _heartbeat: asyncio.Task | None = None
 _started_at = time.monotonic()
 
+REGISTRY_SYNC_S = 3600
+_next_registry_sync = 0.0
+
 
 class _ProcessMetrics:
     def __init__(self):
-        self._last_cpu = 0.0
+        self._last_cpu = self._cpu_seconds()
         self._last_time = time.monotonic()
         try:
-            self._ticks = os.sysconf("SC_CLK_TCK")
             self._page = os.sysconf("SC_PAGE_SIZE")
         except Exception:
-            self._ticks, self._page = 100, 4096
+            self._page = 4096
+
+    @staticmethod
+    def _cpu_seconds() -> float:
+        times = os.times()
+        return times.user + times.system
 
     def mem_rss_mb(self) -> float:
-        # Not implemented atm
-        return 0.0
+        """Resident memory of the process. /proc is Linux only: 0 on a Windows dev machine"""
+        try:
+            with open("/proc/self/statm") as statm:  # procfs lives in memory, the read never blocks
+                return round(int(statm.read().split()[1]) * self._page / 1048576, 1)
+        except Exception:
+            return 0.0
 
     def cpu_pct(self) -> float:
-        # Not implemented atm
-        return 0.0
+        """CPU used since the previous call, in % of one core"""
+        cpu, now = self._cpu_seconds(), time.monotonic()
+        elapsed = now - self._last_time
+        used = cpu - self._last_cpu
+        self._last_cpu, self._last_time = cpu, now
+        return round(100 * used / elapsed, 2) if elapsed > 0 else 0.0
 
 
 _metrics = _ProcessMetrics()
@@ -134,20 +152,16 @@ def collect_status(bot) -> dict:
     except Exception:
         latency_ms = 0.0
 
+    # Every discord.py loop of the bot and of each cog, mixins included (the radar loop lives in one)
     tasks = {}
-    for name in (
-        "flag_watcher_task",
-        "status_task",
-        "sync_topgg_votes_task",
-        "post_server_count_task",
-        "update_servers_task",
-    ):
-        loop = getattr(bot, name, None)
-        if loop is not None:
-            try:
-                tasks[name] = int(bool(loop.is_running()))
-            except Exception:
-                pass
+    for owner in (bot, *bot.cogs.values()):
+        for klass in type(owner).__mro__:
+            for name, attribute in vars(klass).items():
+                if isinstance(attribute, Loop) and name not in tasks:
+                    try:
+                        tasks[name] = int(getattr(owner, name).is_running())
+                    except Exception:
+                        pass
 
     maintenance = bool(getattr(bot, "maintenance_mode", False))
     cached_players = 0
@@ -177,7 +191,8 @@ def collect_status(bot) -> dict:
 
 
 async def _heartbeat_loop(bot) -> None:
-    """Write one bot_status row at a regular interval"""
+    """Write one bot_status row at a regular interval, and resync the registries every hour"""
+    global _next_registry_sync
     await bot.wait_until_ready()
     while True:
         try:
@@ -187,6 +202,9 @@ async def _heartbeat_loop(bot) -> None:
             gauges.update(await _data_gauges())  # Rendu awaitable pour appeler les fonctions asynchrones
             recorders.record_bot_status(**gauges)
             recorders.sweep_pending()
+            if time.monotonic() >= _next_registry_sync:
+                _next_registry_sync = time.monotonic() + REGISTRY_SYNC_S
+                await sync_registry(bot)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -194,10 +212,61 @@ async def _heartbeat_loop(bot) -> None:
             pass
 
 
+async def sync_registry(bot) -> None:
+    """Rewrite dim_users and dim_guilds from the bot's own files.
+
+    The JSON files are the source of truth: copying them whole makes the registry panels count every
+    profile and guild, including the ones created before telemetry existed. A missing or unreadable
+    file sends nothing, so it never wipes rows. Only removals are not seen here: an unban sends its own
+    delete row (see unban_user), and a guild left while the bot was offline stays active until it rejoins.
+    """
+    from utils import CONFIG_DIR, JOUEURS_DIR, SERVEURS_DIR, load_blocks_async, load_json_async
+
+    users = await load_json_async(CONFIG_DIR / "users.json", {}, "telemetry_users")
+    votes = await load_json_async(JOUEURS_DIR / "votes.json", {}, "telemetry_votes")
+    blocked = {
+        uid: rules["ALL"]
+        for uid, rules in (await load_blocks_async()).get("blocked_users", {}).items()
+        if "ALL" in rules
+    }
+    # A ban on every command purges the profile, so banned accounts are added on top of the profiles
+    for uid in set(users) | set(blocked):
+        if not str(uid).isdigit():
+            continue
+        profile = users.get(uid) or {}
+        fields = {
+            "user_name": str(profile.get("nom_discord", ""))[:100],
+            "lang": profile.get("langue", ""),
+            "gge_server": profile.get("gge_server", ""),
+            "is_blocked": int(uid in blocked),
+            "block_reason": str(blocked.get(uid, ""))[:200],
+        }
+        try:
+            fields["shield_until"] = ch_datetime(datetime.fromisoformat(str(votes[uid])))
+        except (KeyError, ValueError):
+            pass
+        recorders.upsert_user(int(uid), **fields)
+
+    guilds_config = await load_json_async(CONFIG_DIR / "serveurs.json", {}, "telemetry_guilds")
+    calendar = (await load_json_async(SERVEURS_DIR / "calendrier.json", {}, "telemetry_calendar")).get("guilds", {})
+    for guild in bot.guilds:
+        calendar_entry = calendar.get(str(guild.id)) or {}
+        # Guilds set up before the guild-wide config existed only carry their language in the calendar
+        config = guilds_config.get(str(guild.id)) or calendar_entry
+        joined_at = getattr(guild.me, "joined_at", None)
+        recorders.upsert_guild(
+            guild=guild,
+            is_active=1,
+            lang=config.get("langue", ""),
+            gge_server=config.get("gge_server", ""),
+            calendar_channel_id=int(calendar_entry.get("channel_id") or 0),
+            tracked_alliances=[str(name) for name in calendar_entry.get("tracked_alliances", [])],
+            joined_at=ch_datetime(joined_at.astimezone()) if joined_at else None,
+        )
+
+
 async def _data_gauges() -> dict:
     """Gauges taken from the JSON files: radar, fortresses, votes"""
-    from datetime import datetime
-
     # Import des fonctions asynchrones depuis utils
     from utils import JOUEURS_DIR, async_json_load, load_dungeons_async, load_surveillance_async
 

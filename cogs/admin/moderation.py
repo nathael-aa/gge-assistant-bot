@@ -278,6 +278,10 @@ class AdminModeration(commands.Cog):
                 logger.error(f"❌ [AdminModeration] Erreur sauvegarde save_blocks_async : {e}")
                 return await ctx.send("❌ Erreur lors de l'enregistrement du déblocage de l'utilisateur.")
 
+            if cmd_clean == "ALL":
+                # The ban purged the profile: the registry sync no longer lists this account, so drop its row
+                obs.upsert_user(user.id, deleted=1)
+
             scope = "toutes les commandes" if cmd_clean == "ALL" else f"`/{cmd_clean}`"
             msg = t(
                 self.admin_lang,

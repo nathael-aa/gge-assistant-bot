@@ -343,6 +343,10 @@ ORDER BY (ts, user_id)
 TTL toDateTime(ts) + INTERVAL 730 DAY DELETE
 SETTINGS index_granularity = 8192;
 
+-- Copy of users.json (profiles made with /setup), blocks.json (accounts banned from every command) and
+-- votes.json (shield expiry), rewritten every hour by observability/runtime.py:sync_registry. It counts
+-- profiles created before telemetry existed. first_seen, last_seen and commands_total are not maintained:
+-- take dates from guild_events (event = 'setup') and activity from command_logs.
 CREATE TABLE IF NOT EXISTS gge_assistant_bot.dim_users
 (
     user_id         UInt64,
@@ -364,6 +368,8 @@ ENGINE = ReplacingMergeTree(updated_at, deleted)
 ORDER BY user_id
 SETTINGS index_granularity = 8192;
 
+-- Every guild the bot is in, with its language and GGE server from serveurs.json (or calendrier.json for
+-- older setups), rewritten every hour by sync_registry. joined_at is the date the bot joined the guild.
 CREATE TABLE IF NOT EXISTS gge_assistant_bot.dim_guilds
 (
     guild_id        UInt64,

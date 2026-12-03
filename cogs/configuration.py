@@ -1046,12 +1046,6 @@ class ConfigurationCog(commands.Cog):
             old_value=f"{old_profile.get('langue', '')}/{old_profile.get('gge_server', '')}".strip("/"),
             new_value=f"{language.value}/{serveur_upper}",
         )
-        obs.upsert_user(
-            interaction.user.id,
-            user_name=interaction.user.name,
-            lang=language.value,
-            gge_server=serveur_upper,
-        )
 
         titre = t(language.value, "config_dm_setup_title", defaut="{e_check} Profile Configured")
         desc = t(

@@ -356,12 +356,12 @@ def record_guild_event(event: str, guild=None, **fields: Any) -> None:
     try:
         row = {"ts": ch_datetime64(), "trace_id": get_trace_id(), "event": event, **_base()}
         if guild is not None:
-            owner = getattr(guild, "owner", None)
             row.update(
                 {
                     "guild_id": int(getattr(guild, "id", 0) or 0),
                     "guild_name": str(getattr(guild, "name", ""))[:200],
-                    "owner_id": int(getattr(owner, "id", 0) or 0) if owner else 0,
+                    # owner_id, not owner: the member cache is empty without the members intent
+                    "owner_id": int(getattr(guild, "owner_id", 0) or 0),
                     "member_count": int(getattr(guild, "member_count", 0) or 0),
                 }
             )
@@ -425,12 +425,11 @@ def upsert_guild(guild=None, guild_id: int = 0, **fields: Any) -> None:
     try:
         row = {"updated_at": ch_datetime64()}
         if guild is not None:
-            owner = getattr(guild, "owner", None)
             row.update(
                 {
                     "guild_id": int(getattr(guild, "id", 0) or 0),
                     "guild_name": str(getattr(guild, "name", ""))[:200],
-                    "owner_id": int(getattr(owner, "id", 0) or 0) if owner else 0,
+                    "owner_id": int(getattr(guild, "owner_id", 0) or 0),
                     "member_count": int(getattr(guild, "member_count", 0) or 0),
                 }
             )

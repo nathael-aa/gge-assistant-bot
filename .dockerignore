@@ -40,3 +40,4 @@ logs/
 
 # Fichiers générés automatiquement par le bot
 commands.json
+database/grafana/
