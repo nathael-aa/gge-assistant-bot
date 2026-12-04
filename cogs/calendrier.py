@@ -35,6 +35,21 @@ logger = logging.getLogger("GGE_Bot")
 CALENDRIER_FILE = SERVEURS_DIR / "calendrier.json"
 
 
+def dates_with_year(start_str: str, end_str: str, h_start: str, h_end: str, now: datetime):
+    """The hub gives "dd/mm" only: pick the year that puts the event nearest to now (late Dec / early Jan)."""
+    start_dt = datetime.strptime(f"{start_str}/{now.year} {h_start}", "%d/%m/%Y %H:%M")
+    end_dt = datetime.strptime(f"{end_str}/{now.year} {h_end}", "%d/%m/%Y %H:%M")
+    if end_dt < start_dt:
+        end_dt = end_dt.replace(year=end_dt.year + 1)
+    if start_dt < now - timedelta(days=182):
+        shift = 1
+    elif start_dt > now + timedelta(days=182):
+        shift = -1
+    else:
+        return start_dt, end_dt
+    return start_dt.replace(year=start_dt.year + shift), end_dt.replace(year=end_dt.year + shift)
+
+
 class CalendarNavView(GuardedView):
     def __init__(self, embeds_dict, current_page, langue="fr", timeout=3600):
         super().__init__(timeout=timeout)
@@ -510,7 +525,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
 
                 found_events = []
                 seen_signatures = set()
-                current_year = datetime.now().year
+                now = datetime.now()
 
                 strings = list(soup.stripped_strings)
                 current_event = None
@@ -532,11 +547,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                                 h_start = self.event_mapping[current_event]["start"]
                                 h_end = self.event_mapping[current_event]["end"]
 
-                                start_dt = datetime.strptime(f"{start_str}/{current_year} {h_start}", "%d/%m/%Y %H:%M")
-                                end_dt = datetime.strptime(f"{end_str}/{current_year} {h_end}", "%d/%m/%Y %H:%M")
-
-                                if end_dt < start_dt:
-                                    end_dt = end_dt.replace(year=current_year + 1)
+                                start_dt, end_dt = dates_with_year(start_str, end_str, h_start, h_end, now)
 
                                 uid = f"{current_event}_{int(start_dt.timestamp())}"
                                 if uid not in seen_signatures:

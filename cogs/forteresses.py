@@ -191,7 +191,8 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
     ) -> tuple[discord.Embed, str]:
         joueur = info.get("joueur", "Inconnu")
         kids = info.get("kids", [])
-        nb_cibles = len(info.get("notified", []))
+        # A fortress can be announced up to 3 times per cycle (1h, 5m, free): count each fortress once.
+        nb_cibles = len({uid.rsplit("_", 2)[0] for uid in info.get("notified", [])})
 
         noms_royaumes = []
         if 1 in kids:
@@ -328,6 +329,8 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                 "fort_verify_field_name",
                 idx=idx,
                 royaume=cible["royaume"],
+                x=cible["x"],
+                y=cible["y"],
                 defaut=f"{idx}. {cible['royaume']} `({cible['x']}:{cible['y']})`",
             )
 
@@ -513,7 +516,9 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                         if cd_secondes < 0:
                             cd_secondes = 0
 
-                        uid = f"{kid_dungeon}_{x}_{y}_{cd_secondes}"
+                        # Stable across scans (last_attack only changes on a new attack): one alert per state per cycle.
+                        etat = "free" if cd_secondes == 0 else ("5m" if cd_secondes <= 300 else "1h")
+                        uid = f"{kid_dungeon}_{x}_{y}_{d.get('last_attack')}_{etat}"
                         unk_player = t(langue, "fort_unknown_player", defaut="Inconnu")
                         unk_realm = t(langue, "fort_unknown_realm", kid=kid_dungeon, defaut=f"Monde {kid_dungeon}")
 

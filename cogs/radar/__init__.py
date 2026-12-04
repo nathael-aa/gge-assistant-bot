@@ -27,6 +27,26 @@ from .views import RadarAllianceSettingsView, RadarSettingsView
 
 logger = logging.getLogger("GGE_Bot")
 
+# Filter stored in a radar subscription -> (label key, French fallback), in the order the lists show them.
+_FILTER_LABELS = {
+    "pseudo": ("rad_btn_pseudo", "Pseudo"),
+    "position": ("rad_btn_pos", "Position"),
+    "alliance": ("rad_btn_alli", "Alliance"),
+    "puissance": ("rad_btn_pp", "Puissance"),
+    "colombe": ("rad_btn_dove", "Colombe"),
+    "mouvements": ("rad_alli_btn_mouv", "Mouvements"),
+    "rangs": ("rad_alli_btn_rangs", "Rangs"),
+    "infos": ("rad_alli_btn_infos", "Infos"),
+}
+
+
+def _filters_line(langue: str, prefs: dict) -> str:
+    """Translated list of the active filters of one radar target (private and server lists)."""
+    actifs = ", ".join(t(langue, key, defaut=fr) for pref, (key, fr) in _FILTER_LABELS.items() if prefs.get(pref))
+    if not actifs:
+        return t(langue, "rad_list_no_filter", defaut=f"{emo('e_nocheck')} Aucun filtre actif")
+    return t(langue, "rad_list_filter_active", f=actifs, defaut=f"{emo('e_check')} {actifs}")
+
 
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_description="Personal and Server War Radar"):
@@ -258,7 +278,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             msg_err = t(langue, "rad_err_srv_not_setup", defaut="❌ Utilisez d'abord `/radar server setup`.")
             return await interaction.followup.send(msg_err)
 
-        headers = await get_api_headers(interaction)
+        # The guild's pinned server, not the admin's personal one: the alliance is stored under `serveur`.
+        headers = await get_api_headers(custom_server=serveur)
         a_id, a_name_real, members_dict = None, alliance_name, {}
 
         e_warning = emo("e_warning")
@@ -490,27 +511,19 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
 
         mes_joueurs, mes_alliances = [], []
         lbl_sr = t(langue, "rad_list_no_reason", defaut="Sans raison")
-        e_check = emo("e_check")
-        e_nocheck = emo("e_nocheck")
         e_bullseye = emo("e_std_bullseye")
         e_alli = emo("e_alliance_icon")
 
         for pid, info in data.get("players", {}).items():
             if guild_id in info.get("guild_abonnes", {}):
                 prefs = info["guild_abonnes"][guild_id]
-                filtres_actifs = [k.capitalize() for k, v in prefs.items() if v and k != "raison"]
-                str_f = (
-                    f"{e_check} {', '.join(filtres_actifs)}" if filtres_actifs else f"{e_nocheck} Aucun filtre actif"
-                )
+                str_f = _filters_line(langue, prefs)
                 mes_joueurs.append(f"{e_bullseye} **{info['name']}** ➔ *{prefs.get('raison', lbl_sr)}*\n└ {str_f}")
 
         for aid, info in data.get("alliances", {}).items():
             if guild_id in info.get("guild_abonnes", {}):
                 prefs = info["guild_abonnes"][guild_id]
-                filtres_actifs = [k.capitalize() for k, v in prefs.items() if v and k != "raison"]
-                str_f = (
-                    f"{e_check} {', '.join(filtres_actifs)}" if filtres_actifs else f"{e_nocheck} Aucun filtre actif"
-                )
+                str_f = _filters_line(langue, prefs)
                 mes_alliances.append(f"{e_alli} **{info['name']}** ➔ *{prefs.get('raison', lbl_sr)}*\n└ {str_f}")
 
         if not mes_joueurs and not mes_alliances:
@@ -908,8 +921,6 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         lbl_sr = t(langue, "rad_list_no_reason", defaut="Sans raison")
         e_bullseye = emo("e_std_bullseye")
         e_alli = emo("e_alliance_icon")
-        e_check = emo("e_check")
-        e_nocheck = emo("e_nocheck")
 
         mes_joueurs = []
         for pid, info in data.get("players", {}).items():
@@ -918,30 +929,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 prefs = abonnes[user_id]
                 nom = info["name"]
                 raison = prefs.get("raison", lbl_sr)
-
-                filtres_actifs = []
-                if prefs.get("pseudo"):
-                    filtres_actifs.append(t(langue, "rad_btn_pseudo", defaut="Pseudo"))
-                if prefs.get("position"):
-                    filtres_actifs.append(t(langue, "rad_btn_pos", defaut="Position"))
-                if prefs.get("alliance"):
-                    filtres_actifs.append(t(langue, "rad_btn_alli", defaut="Alliance"))
-                if prefs.get("puissance"):
-                    filtres_actifs.append(t(langue, "rad_btn_pp", defaut="Puissance"))
-                if prefs.get("colombe"):
-                    filtres_actifs.append(t(langue, "rad_btn_dove", defaut="Colombe"))
-
-                str_filtres = (
-                    t(
-                        langue,
-                        "rad_list_filter_active",
-                        f=", ".join(filtres_actifs),
-                        defaut=f"{e_check} {', '.join(filtres_actifs)}",
-                    )
-                    if filtres_actifs
-                    else t(langue, "rad_list_no_filter", defaut=f"{e_nocheck} Aucun filtre actif")
-                )
-                mes_joueurs.append(f"{e_bullseye} **{nom}** ➔ *{raison}*\n└ {str_filtres}")
+                mes_joueurs.append(f"{e_bullseye} **{nom}** ➔ *{raison}*\n└ {_filters_line(langue, prefs)}")
 
         mes_alliances = []
         for aid, info in data.get("alliances", {}).items():
@@ -950,26 +938,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 prefs = abonnes[user_id]
                 nom = info["name"]
                 raison = prefs.get("raison", lbl_sr)
-
-                filtres_actifs = []
-                if prefs.get("mouvements"):
-                    filtres_actifs.append(t(langue, "rad_alli_btn_mouv", defaut="Mouvements"))
-                if prefs.get("rangs"):
-                    filtres_actifs.append(t(langue, "rad_alli_btn_rangs", defaut="Rangs"))
-                if prefs.get("infos"):
-                    filtres_actifs.append(t(langue, "rad_alli_btn_infos", defaut="Infos"))
-
-                str_filtres = (
-                    t(
-                        langue,
-                        "rad_list_filter_active",
-                        f=", ".join(filtres_actifs),
-                        defaut=f"{e_check} {', '.join(filtres_actifs)}",
-                    )
-                    if filtres_actifs
-                    else t(langue, "rad_list_no_filter", defaut=f"{e_nocheck} Aucun filtre actif")
-                )
-                mes_alliances.append(f"{e_alli} **{nom}** ➔ *{raison}*\n└ {str_filtres}")
+                mes_alliances.append(f"{e_alli} **{nom}** ➔ *{raison}*\n└ {_filters_line(langue, prefs)}")
 
         if not mes_joueurs and not mes_alliances:
             e_info = emo("e_information")

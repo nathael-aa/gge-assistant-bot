@@ -3,7 +3,6 @@ import io
 import json
 import logging
 import os
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
 import discord
@@ -16,7 +15,6 @@ from utils import (
     cache_mngr,
     save_maintenance_async,
     t,
-    write_text_atomic,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -87,7 +85,6 @@ class AdminSystem(commands.Cog):
             name="🌍 Serveurs Discord & GGE",
             value="`!bot_servers` ➔ Liste les serveurs Discord utilisant le bot.\n"
             "`!bot_leave [ID]` ➔ Force le bot à quitter un serveur Discord.\n"
-            "`!sync_servers` ➔ MAJ de la liste des serveurs GGE via XML (GGE-Tracker).\n"
             "`!scan_manuel [ALL/SRV]` ➔ Lance manuellement le scanner de joueurs.\n"
             "`!broadcast_news` ➔ Envoie un message à tous les users inscrits sur le bot",
             inline=False,
@@ -306,8 +303,6 @@ class AdminSystem(commands.Cog):
     async def get_log(self, ctx, requested_date: str = "today"):
         """[CACHÉE] !log [date] : Récupère les logs système pour une date spécifique."""
 
-        import asyncio
-
         if ctx.guild is not None:
             # Logs hold user and server IDs: never post them in a server channel.
             return await ctx.send("🔒 `!log` ne fonctionne qu'en message privé avec le bot.")
@@ -452,102 +447,6 @@ class AdminSystem(commands.Cog):
             msg = t(self.admin_lang, "admin_leave_error", error=str(e), defaut=f"❌ Erreur : {e}")
             await ctx.send(msg)
 
-    @commands.command(name="sync_servers", hidden=True)
-    async def sync_servers(self, ctx):
-        """[CACHÉE] !sync_servers : Force la synchronisation de la liste des serveurs via XML."""
-
-        msg_wait = await ctx.send("⏳ **Téléchargement du XML de GGE-Tracker en cours...**")
-        url = "https://ggetracker.github.io/i18n/servers.xml"
-
-        try:
-            async with self.bot.session.get(url, timeout=10) as r:
-                if r.status != 200:
-                    await msg_wait.edit(content=f"❌ Erreur {r.status} lors de l'accès au XML de GGE-Tracker.")
-                    return  # Sécurité : on return direct pour ne pas planter la suite
-
-                xml_text = await r.text()
-                root = ET.fromstring(xml_text)
-
-                config_file = CONFIG_DIR / "servers_cache.json"
-                if not config_file.exists():
-                    await msg_wait.edit(content="❌ Fichier `servers_cache.json` introuvable.")
-                    return
-
-                def _read_config():
-                    with open(config_file, encoding="utf-8") as f:
-                        return json.load(f)
-
-                config_data = await asyncio.to_thread(_read_config)
-
-                anciennes_infos = config_data.get("servers_info", {})
-                vieux_scan_minutes = config_data.get("scan_minutes", {})
-                vieux_noms_api = config_data.get("servers", {})
-
-                nouveau_servers_info = {}
-
-                for server in root.findall(".//server"):
-                    name_elem = server.find("name")
-                    enabled_elem = server.find("enabled")
-                    featured_elem = server.find("featured")
-
-                    if name_elem is not None and name_elem.text:
-                        name = name_elem.text.strip()
-                        is_enabled = (
-                            (enabled_elem.text.strip().lower() == "true")
-                            if (enabled_elem is not None and enabled_elem.text)
-                            else False
-                        )
-                        is_featured = (
-                            (featured_elem.text.strip().lower() == "true")
-                            if (featured_elem is not None and featured_elem.text)
-                            else False
-                        )
-
-                        minutes = anciennes_infos.get(name, {}).get("scan_minutes")
-                        if minutes is None:
-                            minutes = vieux_scan_minutes.get(name)
-
-                        api_name = anciennes_infos.get(name, {}).get("api_name")
-                        if api_name is None:
-                            api_name = vieux_noms_api.get(name.lower())
-
-                        nouveau_servers_info[name] = {
-                            "enabled": is_enabled,
-                            "featured": is_featured,
-                            "scan_minutes": minutes,
-                            "api_name": api_name,
-                        }
-
-                if not nouveau_servers_info:
-                    await msg_wait.edit(
-                        content="❌ **Erreur de lecture XML** : 0 serveurs trouvés. Le format du fichier a peut-être changé."
-                    )
-                    return
-
-                if nouveau_servers_info != anciennes_infos:
-                    config_data["servers_info"] = nouveau_servers_info
-
-                    config_data.pop("active_servers", None)
-                    config_data.pop("special_servers", None)
-                    config_data.pop("scan_minutes", None)
-                    config_data.pop("servers", None)
-
-                    def _write_config():
-                        write_text_atomic(config_file, json.dumps(config_data, indent=4, ensure_ascii=False))
-
-                    await asyncio.to_thread(_write_config)
-
-                    msg = f"✅ **Synchronisation réussie !**\nLa base de données a été unifiée et mise à jour avec **{len(nouveau_servers_info)} serveurs**."
-                else:
-                    msg = f"✅ **Synchronisation réussie !**\nAucune modification détectée (les **{len(nouveau_servers_info)} serveurs** sont déjà parfaitement à jour)."
-
-                await msg_wait.edit(content=msg)
-
-        except Exception as e:
-            logger.error(f"❌ [AdminSystem] Erreur lors de la synchronisation forcée des serveurs : {e}")
-            obs.record_error(source="admin", scope="sync_servers", exception=e, cog="admin")
-            await msg_wait.edit(content=f"❌ Erreur lors de la synchronisation : `{e}`")
-
     @commands.command(name="scan_manuel", hidden=True)
     async def scan_manuel(self, ctx, cible: str = "ALL"):
         """[CACHÉE] !scan_manuel [ALL/Serveur] : Lance manuellement le scanner (Tous ou un seul)."""
@@ -592,7 +491,6 @@ class AdminSystem(commands.Cog):
     @commands.command(name="broadcast_news")
     @commands.is_owner()
     async def broadcast_news(self, ctx: commands.Context):
-        import asyncio
 
         lien_support = "https://discord.com/invite/zrrhxp6wDj"
         path_users = CONFIG_DIR / "users.json"

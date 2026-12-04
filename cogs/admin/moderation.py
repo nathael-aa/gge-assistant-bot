@@ -12,6 +12,7 @@ from utils import (
     JOUEURS_DIR,
     async_json_dump,
     async_json_load,
+    get_file_lock,
     load_blocks_async,
     save_blocks_async,
     t,
@@ -188,12 +189,13 @@ class AdminModeration(commands.Cog):
                 continue
 
             try:
-                data = await async_json_load(chemin)
-
-                a_ete_modifie = purger_donnees(data)
-
+                # Same lock as the background loops writing these files (radar every 20 s).
+                async with get_file_lock(chemin):
+                    data = await async_json_load(chemin)
+                    a_ete_modifie = purger_donnees(data)
+                    if a_ete_modifie:
+                        await async_json_dump(chemin, data, indent=2, ensure_ascii=False)
                 if a_ete_modifie:
-                    await async_json_dump(chemin, data, indent=2, ensure_ascii=False)
                     fichiers_purges.append(chemin.name)
             except Exception as e:
                 logger.error(f"❌ [Videur] Erreur lors de la purge de {chemin.name} : {e}")

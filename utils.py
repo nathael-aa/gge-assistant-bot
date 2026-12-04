@@ -5,6 +5,7 @@ import logging
 import os
 import random
 import re
+import threading
 import time
 import urllib.parse
 from datetime import datetime, timedelta
@@ -1333,7 +1334,8 @@ def _json_read_sync(path):
 
 def write_text_atomic(path, payload: str):
     # Write to a temp file then swap: a crash mid-write leaves the old file intact instead of a truncated one.
-    tmp = f"{path}.tmp"
+    # One temp file per thread: two writers of the same file never interleave into a shared temp file.
+    tmp = f"{path}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(payload)
     os.replace(tmp, path)

@@ -54,6 +54,34 @@ def get_ev_name(event_en, langue):
     return event_en
 
 
+def rival_alert_desc(lg: str, rival: str, score_rival: int, mon_score: int, pourcentage: float) -> str:
+    """Body of a rival DM: overtaken, or closing in."""
+    diff = score_rival - mon_score
+    if diff > 0:
+        desc = t(
+            lg,
+            "ev_rival_alert_overtake",
+            rival=rival,
+            defaut=f"{{e_warning}} **DANGER !**\n**{rival}** vient de te dépasser avec **{format_num(diff)}** points d'avance !\n\nLui : {format_num(score_rival)} pts\nToi : {format_num(mon_score)} pts",
+        )
+    else:
+        desc = t(
+            lg,
+            "ev_rival_alert_danger",
+            rival=rival,
+            defaut=f"{{e_warning}} **ATTENTION !**\n**{rival}** se rapproche dangereusement de ton score ({pourcentage:.1f}%).\n\nLui : {format_num(score_rival)} pts\nToi : {format_num(mon_score)} pts",
+        )
+    # Every locale keeps these f-string leftovers as placeholders, which t() cannot fill.
+    for jeton, valeur in {
+        "{format_num(diff)}": format_num(diff),
+        "{format_num(score_rival)}": format_num(score_rival),
+        "{format_num(mon_score)}": format_num(mon_score),
+        "{pourcentage:.1f}": f"{pourcentage:.1f}",
+    }.items():
+        desc = desc.replace(jeton, valeur)
+    return desc
+
+
 def _get_api_timestamp(*sources):
     dates_trouvees = []
 
@@ -697,6 +725,10 @@ class EvenementsCog(commands.Cog):
             del data[str(interaction.user.id)]
             await save_rivals_async(data)
             await interaction.response.send_message(t(langue, "ev_rival_stopped", defaut="🛑 Radar désactivé."))
+        else:
+            await interaction.response.send_message(
+                t(langue, "ev_rival_inactive", defaut="⚠️ Radar inactif."), ephemeral=True
+            )
 
     @tasks.loop(minutes=1)
     async def rival_check_task(self):
@@ -754,22 +786,23 @@ class EvenementsCog(commands.Cog):
                     continue
 
                 async def get_score(pseudo):
+                    """Latest event score; None when the API fails, since 0 would pass for a real score."""
                     try:
                         async with session.get(
                             f"{base_api}/players/{urllib.parse.quote(pseudo)}", headers=headers, timeout=5
                         ) as r:
                             if r.status != 200:
-                                return 0
+                                return None
                             p_data = await r.json()
                             if isinstance(p_data, list) and p_data:
                                 p_data = p_data[0]
                             p_id = p_data.get("player_id", p_data.get("id"))
                             if not p_id:
-                                return 0
+                                return None
 
                         async with session.get(f"{base_api}/statistics/player/{p_id}", headers=headers, timeout=5) as r:
                             if r.status != 200:
-                                return 0
+                                return None
                             stats = await r.json()
                             merged = []
                             for key in event_keys:
@@ -779,13 +812,15 @@ class EvenementsCog(commands.Cog):
                             merged.sort(key=lambda x: x.get("date", ""))
                             return int(merged[-1].get("point", 0))
                     except Exception:
-                        return 0
+                        return None
 
                 mon_score = await get_score(mon_pseudo)
+                if mon_score is None:
+                    continue
 
                 for rival in rivaux:
                     score_rival = await get_score(rival)
-                    if score_rival == 0:
+                    if not score_rival:
                         continue
 
                     old_score_rival = last_scores.get(rival, 0)
@@ -800,35 +835,14 @@ class EvenementsCog(commands.Cog):
                             embeds_locales = {}
                             for lg in SUPPORTED_LANGS:
                                 event_trad_alert = get_ev_name(event_name, lg)
-                                if diff > 0:
-                                    desc = t(
-                                        lg,
-                                        "ev_rival_alert_overtake",
-                                        r=rival,
-                                        diff=format_num(diff),
-                                        s=format_num(score_rival),
-                                        ms=format_num(mon_score),
-                                        defaut=f"{{e_warning}} **DANGER !**\n**{rival}** vient de te dépasser avec **{format_num(diff)}** points d'avance !\n\nLui : {format_num(score_rival)} pts\nToi : {format_num(mon_score)} pts",
-                                    )
-                                else:
-                                    desc = t(
-                                        lg,
-                                        "ev_rival_alert_danger",
-                                        r=rival,
-                                        pct=f"{pourcentage:.1f}",
-                                        s=format_num(score_rival),
-                                        ms=format_num(mon_score),
-                                        defaut=f"{{e_warning}} **ATTENTION !**\n**{rival}** se rapproche dangereusement de ton score ({pourcentage:.1f}%).\n\nLui : {format_num(score_rival)} pts\nToi : {format_num(mon_score)} pts",
-                                    )
-
                                 emb = discord.Embed(
                                     title=t(
                                         lg,
                                         "ev_rival_alert_title",
-                                        ev=event_trad_alert,
+                                        event_trad_alert=event_trad_alert,
                                         defaut=f"🎯 Radar Rival : {event_trad_alert}",
                                     ),
-                                    description=desc,
+                                    description=rival_alert_desc(lg, rival, score_rival, mon_score, pourcentage),
                                     color=discord.Color.red(),
                                 )
                                 await setup_embed_footer(emb, None, langue=lg)
@@ -877,7 +891,18 @@ class EvenementsCog(commands.Cog):
                 config["last_known_scores"] = last_scores
 
             if changes_detected:
-                await save_rivals_async(data)
+                # Re-read: a /rival stop, add or start may have landed during the API calls above.
+                fresh = await load_rivals_async()
+                if fresh:
+                    for user_id, config in data.items():
+                        fresh_cfg = fresh.get(user_id)
+                        if (
+                            fresh_cfg
+                            and fresh_cfg.get("event") == config.get("event")
+                            and "last_known_scores" in config
+                        ):
+                            fresh_cfg["last_known_scores"] = config["last_known_scores"]
+                    await save_rivals_async(fresh)
 
         except Exception as e:
             logger.error(f"❌ [Evenements] RIVAL TASK CRASH : {e}")

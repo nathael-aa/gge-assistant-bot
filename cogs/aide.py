@@ -318,7 +318,7 @@ HELP_CONFIG = {
         "title_key": "help_cat_events",
         "commands": [
             {
-                "name": "/event player",
+                "name": "/event_player",
                 "desc_key": "help_cmd_event_player",
                 "server_only": False,
                 "private_only": False,
@@ -328,7 +328,7 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
-                "name": "/event alliance",
+                "name": "/event_alliance",
                 "desc_key": "help_cmd_event_alliance",
                 "server_only": False,
                 "private_only": False,
@@ -448,7 +448,7 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
-                "name": "/leaderboard storm_islands",
+                "name": "/storm leaderboard",
                 "desc_key": "help_cmd_leaderboard_storm",
                 "server_only": False,
                 "private_only": False,
@@ -478,7 +478,7 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
-                "name": "/leaderboard woa",
+                "name": "/woa leaderboard",
                 "desc_key": "help_cmd_leaderboard_woa",
                 "server_only": False,
                 "private_only": False,

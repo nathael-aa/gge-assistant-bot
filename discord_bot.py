@@ -39,6 +39,7 @@ from utils import (
     clear_config_cache,
     diff_server_catalog,
     get_api_headers,
+    get_file_lock,
     get_server_config,
     load_blocks_async,
     load_configuration_async,
@@ -602,31 +603,36 @@ class GGEAssistantBot(commands.Bot):
                 logger.error(f"❌ [Purge] Erreur nettoyage {filepath.name} pour {guild_id_str} : {e}")
                 return False
 
+        async def _purge_json(filepath, key: str = None) -> bool:
+            # Same lock as the loops that write these files: no lost or interleaved write.
+            async with get_file_lock(filepath):
+                return await asyncio.to_thread(_purge_json_sync, filepath, key)
+
         # 0. Purge de la langue / du serveur GGE épinglés pour la guilde
-        if await asyncio.to_thread(_purge_json_sync, CONFIG_DIR / "serveurs.json", None):
+        if await _purge_json(CONFIG_DIR / "serveurs.json"):
             clear_config_cache()
 
         # 1. Purge Hub Community
         hub_file = SERVEURS_DIR / "hub_community.json"
-        if await asyncio.to_thread(_purge_json_sync, hub_file, "guilds"):
+        if await _purge_json(hub_file, "guilds"):
             purged_modules.append("Hub")
 
         # 2. Purge Îles Orageuses (Tempêtes)
         for storm_filename in ("storm_alerts.json", "iles_orageuses.json"):
             storm_file = SERVEURS_DIR / storm_filename
-            if await asyncio.to_thread(_purge_json_sync, storm_file, None) or await asyncio.to_thread(
-                _purge_json_sync, storm_file, "guilds"
-            ):
+            if await _purge_json(storm_file) or await _purge_json(storm_file, "guilds"):
                 purged_modules.append("Tempêtes")
 
         # 2b. Purge Calendrier
         for cal_filename in ("calendar_alerts.json", "calendar_tracks.json", "calendrier.json"):
             cal_file = SERVEURS_DIR / cal_filename
-            if await asyncio.to_thread(_purge_json_sync, cal_file, None) or await asyncio.to_thread(
-                _purge_json_sync, cal_file, "guilds"
-            ):
+            if await _purge_json(cal_file) or await _purge_json(cal_file, "guilds"):
                 if "Calendrier" not in purged_modules:
                     purged_modules.append("Calendrier")
+
+        # 2c. Purge Boutique (offres)
+        if await _purge_json(SERVEURS_DIR / "offers_alerts.json", "guilds"):
+            purged_modules.append("Boutique")
 
         # 3. Purge Radar (surveillance.json)
         try:
@@ -970,29 +976,19 @@ class GGEAssistantBot(commands.Bot):
 
             votes_data = await load_json_async(VOTES_FILE, {}, "load_votes")
 
+            # Top.gg lists its last 1000 voters with no vote date: only add voters the webhook missed.
+            # Expired entries are kept, otherwise an old vote would be renewed into a new 7-day shield.
             now = datetime.now()
-            updated = False
+            missed_voters = [uid for uid in recent_voters_ids if uid not in votes_data]
+            for uid in missed_voters:
+                votes_data[uid] = (now + timedelta(days=7)).isoformat()
 
-            keys_to_delete = []
-            for uid, deadline_iso in votes_data.items():
-                if datetime.fromisoformat(deadline_iso) < now:
-                    keys_to_delete.append(uid)
-
-            for uid in recent_voters_ids:
-                if uid not in votes_data or uid in keys_to_delete:
-                    votes_data[uid] = (now + timedelta(days=7)).isoformat()
-                    if uid in keys_to_delete:
-                        keys_to_delete.remove(uid)
-                    updated = True
-
-            for uid in keys_to_delete:
-                del votes_data[uid]
-                updated = True
-
-            if updated:
+            if missed_voters:
                 try:
                     await save_json_async(VOTES_FILE, votes_data)
-                    logger.info("✅ [Top.gg] Base des votes mise à jour via API v1 (Boucliers 7j attribués/nettoyés).")
+                    logger.info(
+                        f"✅ [Top.gg] {len(missed_voters)} vote(s) manqué(s) par le webhook ajouté(s) (bouclier 7j)."
+                    )
                 except Exception as e:
                     logger.error(f"❌ [Top.gg] Impossible de sauvegarder votes.json : {e}")
         except Exception as e:
@@ -1095,31 +1091,34 @@ class GGEAssistantBot(commands.Bot):
                                     )
 
                                     for gid, config in guilds_to_remove:
-                                        channel_id = config.get("channel_id")
                                         langue_serveur = config.get("langue", "fr")
+                                        titre = t(
+                                            langue_serveur,
+                                            "bot_alert_module_disabled_title",
+                                            defaut="⚠️ Fin des alertes Tempêtes",
+                                        )
+                                        desc = t(
+                                            langue_serveur,
+                                            "bot_alert_module_disabled_desc",
+                                            server=name,
+                                            defaut=f"Le serveur de jeu **{name}** ne gère plus les îles orageuses (ou a été désactivé par GGE-Tracker). Les alertes automatiques ont été désactivées pour ce salon.",
+                                        )
+                                        embed = discord.Embed(title=titre, description=desc, color=discord.Color.red())
 
-                                        try:
-                                            channel = self.get_channel(channel_id) or await self.fetch_channel(
-                                                channel_id
-                                            )
-                                            if channel:
-                                                titre = t(
-                                                    langue_serveur,
-                                                    "bot_alert_module_disabled_title",
-                                                    defaut="⚠️ Fin des alertes Tempêtes",
-                                                )
-                                                desc = t(
-                                                    langue_serveur,
-                                                    "bot_alert_module_disabled_desc",
-                                                    server=name,
-                                                    defaut=f"Le serveur de jeu **{name}** ne gère plus les îles orageuses (ou a été désactivé par GGE-Tracker). Les alertes automatiques ont été désactivées pour ce salon.",
-                                                )
-                                                embed = discord.Embed(
-                                                    title=titre, description=desc, color=discord.Color.red()
+                                        # A storm config has one channel per alert type, not a single "channel_id".
+                                        for channel_id in {
+                                            config.get("isle_channel_id"),
+                                            config.get("fort_channel_id"),
+                                        }:
+                                            if not channel_id:
+                                                continue
+                                            try:
+                                                channel = self.get_channel(channel_id) or await self.fetch_channel(
+                                                    channel_id
                                                 )
                                                 self.loop.create_task(channel.send(embed=embed))
-                                        except Exception:
-                                            pass
+                                            except Exception:
+                                                pass
                             except Exception as e:
                                 logger.error(f"❌ [XML Sync] Erreur nettoyage tempêtes pour {name} : {e}")
 

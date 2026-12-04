@@ -617,7 +617,7 @@ class RadarSpyMixin:
                                                     url=player_url,
                                                 )
                                                 embed.add_field(
-                                                    name="Cible",
+                                                    name=t(lg, "prof_col_target", defaut="Cible"),
                                                     value=t(
                                                         lg,
                                                         "rad_spy_p_name_f",
@@ -676,7 +676,7 @@ class RadarSpyMixin:
                                                     url=player_url,
                                                 )
                                                 embed.add_field(
-                                                    name="Cible",
+                                                    name=t(lg, "prof_col_target", defaut="Cible"),
                                                     value=t(
                                                         lg,
                                                         "rad_spy_p_alli_f",
@@ -727,7 +727,7 @@ class RadarSpyMixin:
                                                     url=player_url,
                                                 )
                                                 embed.add_field(
-                                                    name="Cible",
+                                                    name=t(lg, "prof_col_target", defaut="Cible"),
                                                     value=t(
                                                         lg,
                                                         "rad_spy_p_pp_f",
@@ -944,7 +944,7 @@ class RadarSpyMixin:
                                                 url=player_url,
                                             )
                                             embed.add_field(
-                                                name="Cible",
+                                                name=t(lg, "prof_col_target", defaut="Cible"),
                                                 value=t(
                                                     lg,
                                                     "rad_spy_p_pos_f",

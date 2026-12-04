@@ -7,7 +7,7 @@ from datetime import datetime
 import discord
 from discord.ext import commands
 
-from utils import CONFIG_DIR, SERVEURS_DIR, async_json_dump, async_json_load
+from utils import CONFIG_DIR, SERVEURS_DIR, async_json_dump, async_json_load, get_file_lock
 
 logger = logging.getLogger("GGE_Bot")
 
@@ -117,25 +117,27 @@ class AdminCalendar(commands.Cog):
 
         cal_file = SERVEURS_DIR / "calendrier.json"
 
-        try:
-            data = (await async_json_load(cal_file) or {}) if cal_file.exists() else {}
-        except Exception as e:
-            # Never write after a failed read: it would replace every guild's calendar config with one event.
-            logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_add : {e}")
-            return await ctx.send("❌ Erreur de lecture du fichier calendrier.")
+        # Same lock as the calendar loop, which rewrites this file every minute.
+        async with get_file_lock(cal_file):
+            try:
+                data = (await async_json_load(cal_file) or {}) if cal_file.exists() else {}
+            except Exception as e:
+                # Never write after a failed read: it would replace every guild's calendar config with one event.
+                logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_add : {e}")
+                return await ctx.send("❌ Erreur de lecture du fichier calendrier.")
 
-        uid = f"{event_key.lower()}_{int(dt_start.timestamp())}"
-        new_id = hashlib.md5(uid.encode()).hexdigest()[:5]
+            uid = f"{event_key.lower()}_{int(dt_start.timestamp())}"
+            new_id = hashlib.md5(uid.encode()).hexdigest()[:5]
 
-        data.setdefault("cached_events", []).append(
-            {"id": new_id, "key": event_key.lower(), "start": dt_start.isoformat(), "end": dt_end.isoformat()}
-        )
+            data.setdefault("cached_events", []).append(
+                {"id": new_id, "key": event_key.lower(), "start": dt_start.isoformat(), "end": dt_end.isoformat()}
+            )
 
-        try:
-            await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_add : {e}")
-            return await ctx.send("❌ Erreur lors de la sauvegarde de l'événement.")
+            try:
+                await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_add : {e}")
+                return await ctx.send("❌ Erreur lors de la sauvegarde de l'événement.")
 
         await ctx.send(f"✅ Événement `{event_key}` ajouté avec l'ID `{new_id}`.")
         await self._reload_calendar_cache(ctx)
@@ -152,28 +154,30 @@ class AdminCalendar(commands.Cog):
 
         cal_file = SERVEURS_DIR / "calendrier.json"
 
-        try:
-            data = await async_json_load(cal_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_edit : {e}")
-            return await ctx.send("❌ Erreur de lecture du fichier calendrier.")
+        # Same lock as the calendar loop, which rewrites this file every minute.
+        async with get_file_lock(cal_file):
+            try:
+                data = await async_json_load(cal_file)
+            except Exception as e:
+                logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_edit : {e}")
+                return await ctx.send("❌ Erreur de lecture du fichier calendrier.")
 
-        trouve = False
-        for ev in data.get("cached_events", []):
-            if ev.get("id") == event_id:
-                ev["start"] = dt_start.isoformat()
-                ev["end"] = dt_end.isoformat()
-                trouve = True
-                break
+            trouve = False
+            for ev in data.get("cached_events", []):
+                if ev.get("id") == event_id:
+                    ev["start"] = dt_start.isoformat()
+                    ev["end"] = dt_end.isoformat()
+                    trouve = True
+                    break
 
-        if not trouve:
-            return await ctx.send(f"❌ Aucun événement trouvé avec l'ID `{event_id}`.")
+            if not trouve:
+                return await ctx.send(f"❌ Aucun événement trouvé avec l'ID `{event_id}`.")
 
-        try:
-            await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_edit : {e}")
-            return await ctx.send("❌ Erreur lors de la sauvegarde des modifications.")
+            try:
+                await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_edit : {e}")
+                return await ctx.send("❌ Erreur lors de la sauvegarde des modifications.")
 
         await ctx.send(f"✅ Événement `{event_id}` mis à jour :\n**Début:** {start}\n**Fin:** {end}")
         await self._reload_calendar_cache(ctx)
@@ -184,30 +188,32 @@ class AdminCalendar(commands.Cog):
 
         cal_file = SERVEURS_DIR / "calendrier.json"
 
-        try:
-            data = await async_json_load(cal_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_del : {e}")
-            return await ctx.send("❌ Erreur de lecture du calendrier.")
+        # Same lock as the calendar loop, which rewrites this file every minute.
+        async with get_file_lock(cal_file):
+            try:
+                data = await async_json_load(cal_file)
+            except Exception as e:
+                logger.error(f"❌ [AdminCalendar] Erreur lecture calendrier.json dans cal_del : {e}")
+                return await ctx.send("❌ Erreur de lecture du calendrier.")
 
-        events = data.get("cached_events", [])
-        events_filtres = [ev for ev in events if ev.get("id") != event_id]
+            events = data.get("cached_events", [])
+            events_filtres = [ev for ev in events if ev.get("id") != event_id]
 
-        if len(events) == len(events_filtres):
-            return await ctx.send(f"❌ Aucun événement trouvé avec l'ID `{event_id}`.")
+            if len(events) == len(events_filtres):
+                return await ctx.send(f"❌ Aucun événement trouvé avec l'ID `{event_id}`.")
 
-        data["cached_events"] = events_filtres
+            data["cached_events"] = events_filtres
 
-        if "deleted_events" not in data:
-            data["deleted_events"] = []
-        if event_id not in data["deleted_events"]:
-            data["deleted_events"].append(event_id)
+            if "deleted_events" not in data:
+                data["deleted_events"] = []
+            if event_id not in data["deleted_events"]:
+                data["deleted_events"].append(event_id)
 
-        try:
-            await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_del : {e}")
-            return await ctx.send("❌ Erreur lors de la sauvegarde de la suppression.")
+            try:
+                await async_json_dump(cal_file, data, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.error(f"❌ [AdminCalendar] Erreur écriture calendrier.json dans cal_del : {e}")
+                return await ctx.send("❌ Erreur lors de la sauvegarde de la suppression.")
 
         await ctx.send(
             f"🗑️ Événement `{event_id}` supprimé et ajouté à la **liste noire** (il sera ignoré par les futurs scans)."

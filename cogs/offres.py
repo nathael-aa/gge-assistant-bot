@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import observability as obs
 from emojis import emo
 from utils import (
     CONFIG_DIR,
@@ -161,6 +162,23 @@ class OffersCog(commands.Cog):
     ):
         langue, gge_server = await get_guild_config(interaction)
         guild_id = str(interaction.guild.id)
+
+        # Offers are posted in a thread under a parent message: without these rights they would be lost.
+        perms = channel.permissions_for(interaction.guild.me)
+        if not (
+            perms.view_channel
+            and perms.send_messages
+            and perms.embed_links
+            and perms.create_public_threads
+            and perms.send_messages_in_threads
+        ):
+            msg = t(
+                langue,
+                "hub_setup_perms",
+                salon=channel.mention,
+                defaut="{e_error} Je dois avoir la permission de voir le salon, d'envoyer des messages, des embeds et de **créer des fils de discussion (threads)** dans {salon}.",
+            )
+            return await interaction.response.send_message(msg, ephemeral=True)
 
         legendary_level = 950 if profile.value == "legendary" else 0
 
@@ -394,6 +412,14 @@ class OffersCog(commands.Cog):
     @tasks.loop(hours=12)
     async def offers_tracker_task(self):
         """Scans GGE-Tracker every 12 hours. Envois espacés pour éviter le rate-limit Discord."""
+        try:
+            await self._track_offers()
+        except Exception as e:
+            # Uncaught, one unexpected error would stop this loop until the next restart.
+            logger.error(f"❌ [Offers] Tracker - Erreur inattendue : {e}")
+            obs.record_error(source="task", scope="offers_tracker_task", exception=e, cog="offers")
+
+    async def _track_offers(self):
         if not os.path.exists(self.alerts_file):
             return
 

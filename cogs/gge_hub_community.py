@@ -268,6 +268,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
         )
         read_more_text = t(langue, "hub_news_read_more_append", defaut="*(Lisez la suite sur le site complet)*")
         date_label = t(langue, "hub_news_date_label", defaut="Date :")
+        date_txt = article["date_discord"] or t(langue, "rad_time_recent", defaut="Récemment")
         link_label = t(langue, "hub_news_link_label", defaut="🔗 Voir l'annonce complète")
 
         if final_resume:
@@ -286,7 +287,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
         embed = discord.Embed(
             title=titre_complet,
             url=article["url"],
-            description=f"**{date_label}** {article['date_discord']}\n\n{final_resume_texte}\n\n[{link_label}]({article['url']})",
+            description=f"**{date_label}** {date_txt}\n\n{final_resume_texte}\n\n[{link_label}]({article['url']})",
             color=couleur,
         )
 
@@ -699,7 +700,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
 
                             if not date_obj:
                                 date_obj = datetime.now()
-                                discord_date = date_str if date_str else "Récemment"
+                                discord_date = date_str  # Empty: each guild shows "Recently" in its own language.
                             else:
                                 discord_date = f"<t:{int(date_obj.timestamp())}:D>"
 

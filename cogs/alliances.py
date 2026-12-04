@@ -159,7 +159,7 @@ class AlliancesCog(commands.Cog):
                 collected_time = discord.utils.utcnow()
 
             ts = int(collected_time.timestamp())
-            suffixe_cache = " *(Plan B activé)*" if not is_live else ""
+            suffixe_cache = " " + t(langue, "prof_alli_plan_b", defaut="*(Plan B activé)*") if not is_live else ""
             str_date_header = f"{lbl_date} <t:{ts}:F> (<t:{ts}:R>){suffixe_cache}\n\n"
 
             tracker_url = (
@@ -658,6 +658,7 @@ class AlliancesCog(commands.Cog):
                 t(
                     langue,
                     "cmd_prop_empty",
+                    alliance=alliance_name,
                     defaut=f"📭 L'alliance **{alliance_name}** ne possède aucune propriété spéciale.",
                 )
             )
@@ -712,6 +713,7 @@ class AlliancesCog(commands.Cog):
             msg_empty = t(
                 langue,
                 "cmd_prop_none",
+                alliance=nom_officiel,
                 defaut=f"📭 L'alliance **{nom_officiel}** ne possède aucune propriété spéciale (Capitale, Tour du Roi, Monument, Labo).",
             )
             return await interaction.followup.send(msg_empty)
@@ -859,7 +861,7 @@ class AlliancesCog(commands.Cog):
 
         def clean_desc(text):
             if not text:
-                return "*(Mur vide ou non renseigné)*"
+                return t(langue, "prof_desc_wall_empty", defaut="*(Mur vide ou non renseigné)*")
             return text.replace("<br />", "\n").replace("<br/>", "\n").replace("<br>", "\n").strip()
 
         dates_trouvees = []
