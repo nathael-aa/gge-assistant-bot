@@ -93,7 +93,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
+        "w": 4,
         "x": 0,
         "y": 0
       },
@@ -108,7 +108,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^state$/",
           "values": false
         },
         "showPercentChange": false,
@@ -170,8 +170,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 3,
+        "w": 4,
+        "x": 4,
         "y": 0
       },
       "id": 101,
@@ -225,6 +225,178 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse"
       },
+      "description": "CPU used by the bot process over the last heartbeat interval (about one minute), in % of one core.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "id": 220,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT argMax(cpu_pct, ts) AS cpu\nFROM gge_assistant_bot.bot_status\nWHERE ts >= now() - INTERVAL 1 DAY AND match(instance, '^(${instance:regex})$')",
+          "refId": "A"
+        }
+      ],
+      "title": "CPU",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Resident memory (RSS) of the bot process at the last heartbeat. The container is capped at 512 MB (mem_limit in docker-compose.yaml): orange at 75 %, red at 90 %.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 384
+              },
+              {
+                "color": "red",
+                "value": 460
+              }
+            ]
+          },
+          "unit": "decmbytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      },
+      "id": 221,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "gge_assistant_bot",
+              "limit": 1000,
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT argMax(mem_rss_mb, ts) AS rss\nFROM gge_assistant_bot.bot_status\nWHERE ts >= now() - INTERVAL 1 DAY AND match(instance, '^(${instance:regex})$')",
+          "refId": "A"
+        }
+      ],
+      "title": "RAM",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
       "description": "Guilds the bot is a member of. The sparkline covers the picked window.",
       "fieldConfig": {
         "defaults": {
@@ -247,8 +419,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 6,
+        "w": 4,
+        "x": 16,
         "y": 0
       },
       "id": 102,
@@ -324,8 +496,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 9,
+        "w": 4,
+        "x": 20,
         "y": 0
       },
       "id": 103,
@@ -401,9 +573,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 12,
-        "y": 0
+        "w": 4,
+        "x": 0,
+        "y": 4
       },
       "id": 104,
       "options": {
@@ -478,9 +650,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 15,
-        "y": 0
+        "w": 4,
+        "x": 4,
+        "y": 4
       },
       "id": 105,
       "options": {
@@ -565,9 +737,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 18,
-        "y": 0
+        "w": 4,
+        "x": 8,
+        "y": 4
       },
       "id": 106,
       "options": {
@@ -650,9 +822,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 21,
-        "y": 0
+        "w": 4,
+        "x": 12,
+        "y": 4
       },
       "id": 107,
       "options": {
@@ -737,8 +909,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 0,
+        "w": 4,
+        "x": 16,
         "y": 4
       },
       "id": 108,
@@ -822,8 +994,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 3,
+        "w": 4,
+        "x": 20,
         "y": 4
       },
       "id": 109,
@@ -907,9 +1079,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 6,
-        "y": 4
+        "w": 4,
+        "x": 0,
+        "y": 8
       },
       "id": 110,
       "options": {
@@ -984,9 +1156,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 9,
-        "y": 4
+        "w": 4,
+        "x": 4,
+        "y": 8
       },
       "id": 111,
       "options": {
@@ -1061,9 +1233,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 12,
-        "y": 4
+        "w": 4,
+        "x": 8,
+        "y": 8
       },
       "id": 112,
       "options": {
@@ -1138,9 +1310,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 15,
-        "y": 4
+        "w": 4,
+        "x": 12,
+        "y": 8
       },
       "id": 113,
       "options": {
@@ -1215,9 +1387,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 18,
-        "y": 4
+        "w": 4,
+        "x": 16,
+        "y": 8
       },
       "id": 114,
       "options": {
@@ -1302,9 +1474,9 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 21,
-        "y": 4
+        "w": 4,
+        "x": 20,
+        "y": 8
       },
       "id": 115,
       "options": {
@@ -1358,7 +1530,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 8
+        "y": 12
       },
       "id": 211,
       "panels": [],
@@ -1441,7 +1613,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 9
+        "y": 13
       },
       "id": 116,
       "options": {
@@ -1551,7 +1723,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 9
+        "y": 13
       },
       "id": 117,
       "options": {
@@ -1678,7 +1850,7 @@
         "h": 6,
         "w": 8,
         "x": 0,
-        "y": 16
+        "y": 20
       },
       "id": 118,
       "options": {
@@ -1788,7 +1960,7 @@
         "h": 6,
         "w": 8,
         "x": 8,
-        "y": 16
+        "y": 20
       },
       "id": 119,
       "options": {
@@ -1900,7 +2072,7 @@
         "h": 6,
         "w": 8,
         "x": 16,
-        "y": 16
+        "y": 20
       },
       "id": 120,
       "options": {
@@ -2060,7 +2232,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 26
       },
       "id": 121,
       "options": {
@@ -2102,7 +2274,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 32
       },
       "id": 212,
       "panels": [],
@@ -2170,7 +2342,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 29
+        "y": 33
       },
       "id": 122,
       "options": {
@@ -2278,7 +2450,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 29
+        "y": 33
       },
       "id": 123,
       "options": {
@@ -2471,7 +2643,7 @@
         "h": 11,
         "w": 14,
         "x": 0,
-        "y": 36
+        "y": 40
       },
       "id": 124,
       "options": {
@@ -2535,7 +2707,7 @@
         "h": 11,
         "w": 5,
         "x": 14,
-        "y": 36
+        "y": 40
       },
       "id": 125,
       "options": {
@@ -2614,7 +2786,7 @@
         "h": 11,
         "w": 5,
         "x": 19,
-        "y": 36
+        "y": 40
       },
       "id": 126,
       "options": {
@@ -2701,7 +2873,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 47
+        "y": 51
       },
       "id": 127,
       "options": {
@@ -2814,7 +2986,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 47
+        "y": 51
       },
       "id": 128,
       "options": {
@@ -2944,7 +3116,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 47
+        "y": 51
       },
       "id": 129,
       "options": {
@@ -3049,7 +3221,7 @@
         "h": 6,
         "w": 12,
         "x": 0,
-        "y": 55
+        "y": 59
       },
       "id": 130,
       "options": {
@@ -3157,7 +3329,7 @@
         "h": 6,
         "w": 12,
         "x": 12,
-        "y": 55
+        "y": 59
       },
       "id": 131,
       "options": {
@@ -3210,7 +3382,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 65
       },
       "id": 213,
       "panels": [
@@ -3242,7 +3414,7 @@
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 62
+            "y": 66
           },
           "id": 132,
           "options": {
@@ -3322,7 +3494,7 @@
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 62
+            "y": 66
           },
           "id": 133,
           "options": {
@@ -3398,7 +3570,7 @@
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 62
+            "y": 66
           },
           "id": 134,
           "options": {
@@ -3474,7 +3646,7 @@
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 62
+            "y": 66
           },
           "id": 135,
           "options": {
@@ -3550,7 +3722,7 @@
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 62
+            "y": 66
           },
           "id": 136,
           "options": {
@@ -3626,7 +3798,7 @@
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 62
+            "y": 66
           },
           "id": 137,
           "options": {
@@ -3735,7 +3907,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 66
+            "y": 70
           },
           "id": 138,
           "options": {
@@ -3843,7 +4015,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 66
+            "y": 70
           },
           "id": 139,
           "options": {
@@ -3960,7 +4132,7 @@
             "h": 9,
             "w": 12,
             "x": 0,
-            "y": 73
+            "y": 77
           },
           "id": 140,
           "options": {
@@ -4075,7 +4247,7 @@
             "h": 9,
             "w": 12,
             "x": 12,
-            "y": 73
+            "y": 77
           },
           "id": 141,
           "options": {
@@ -4139,7 +4311,7 @@
             "h": 7,
             "w": 8,
             "x": 0,
-            "y": 82
+            "y": 86
           },
           "id": 142,
           "options": {
@@ -4218,7 +4390,7 @@
             "h": 7,
             "w": 8,
             "x": 8,
-            "y": 82
+            "y": 86
           },
           "id": 143,
           "options": {
@@ -4297,7 +4469,7 @@
             "h": 7,
             "w": 8,
             "x": 16,
-            "y": 82
+            "y": 86
           },
           "id": 144,
           "options": {
@@ -4462,7 +4634,7 @@
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 89
+            "y": 93
           },
           "id": 145,
           "options": {
@@ -4516,7 +4688,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 62
+        "y": 66
       },
       "id": 214,
       "panels": [
@@ -4548,7 +4720,7 @@
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 63
+            "y": 67
           },
           "id": 146,
           "options": {
@@ -4632,7 +4804,7 @@
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 63
+            "y": 67
           },
           "id": 147,
           "options": {
@@ -4716,7 +4888,7 @@
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 63
+            "y": 67
           },
           "id": 148,
           "options": {
@@ -4792,7 +4964,7 @@
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 63
+            "y": 67
           },
           "id": 149,
           "options": {
@@ -4868,7 +5040,7 @@
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 63
+            "y": 67
           },
           "id": 150,
           "options": {
@@ -4944,7 +5116,7 @@
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 63
+            "y": 67
           },
           "id": 151,
           "options": {
@@ -5053,7 +5225,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 67
+            "y": 71
           },
           "id": 152,
           "options": {
@@ -5161,7 +5333,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 67
+            "y": 71
           },
           "id": 153,
           "options": {
@@ -5269,7 +5441,7 @@
             "h": 6,
             "w": 12,
             "x": 0,
-            "y": 74
+            "y": 78
           },
           "id": 154,
           "options": {
@@ -5377,7 +5549,7 @@
             "h": 6,
             "w": 12,
             "x": 12,
-            "y": 74
+            "y": 78
           },
           "id": 155,
           "options": {
@@ -5582,7 +5754,7 @@
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 80
+            "y": 84
           },
           "id": 156,
           "options": {
@@ -5646,7 +5818,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 90
+            "y": 94
           },
           "id": 157,
           "options": {
@@ -5725,7 +5897,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 90
+            "y": 94
           },
           "id": 158,
           "options": {
@@ -5843,7 +6015,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 90
+            "y": 94
           },
           "id": 159,
           "options": {
@@ -5897,7 +6069,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 67
       },
       "id": 215,
       "panels": [
@@ -5929,7 +6101,7 @@
             "h": 4,
             "w": 6,
             "x": 0,
-            "y": 64
+            "y": 68
           },
           "id": 160,
           "options": {
@@ -6009,7 +6181,7 @@
             "h": 4,
             "w": 6,
             "x": 6,
-            "y": 64
+            "y": 68
           },
           "id": 161,
           "options": {
@@ -6085,7 +6257,7 @@
             "h": 4,
             "w": 6,
             "x": 12,
-            "y": 64
+            "y": 68
           },
           "id": 162,
           "options": {
@@ -6161,7 +6333,7 @@
             "h": 4,
             "w": 6,
             "x": 18,
-            "y": 64
+            "y": 68
           },
           "id": 163,
           "options": {
@@ -6269,7 +6441,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 68
+            "y": 72
           },
           "id": 164,
           "options": {
@@ -6378,7 +6550,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 68
+            "y": 72
           },
           "id": 165,
           "options": {
@@ -6496,7 +6668,7 @@
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 75
+            "y": 79
           },
           "id": 166,
           "options": {
@@ -6637,7 +6809,7 @@
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 84
+            "y": 88
           },
           "id": 167,
           "options": {
@@ -6700,7 +6872,7 @@
             "h": 7,
             "w": 8,
             "x": 0,
-            "y": 94
+            "y": 98
           },
           "id": 168,
           "options": {
@@ -6779,7 +6951,7 @@
             "h": 7,
             "w": 8,
             "x": 8,
-            "y": 94
+            "y": 98
           },
           "id": 169,
           "options": {
@@ -6867,7 +7039,7 @@
             "h": 7,
             "w": 8,
             "x": 16,
-            "y": 94
+            "y": 98
           },
           "id": 170,
           "options": {
@@ -6931,7 +7103,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 68
       },
       "id": 216,
       "panels": [
@@ -6963,7 +7135,7 @@
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 65
+            "y": 69
           },
           "id": 171,
           "options": {
@@ -7039,7 +7211,7 @@
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 65
+            "y": 69
           },
           "id": 172,
           "options": {
@@ -7123,7 +7295,7 @@
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 65
+            "y": 69
           },
           "id": 173,
           "options": {
@@ -7199,7 +7371,7 @@
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 65
+            "y": 69
           },
           "id": 174,
           "options": {
@@ -7274,7 +7446,7 @@
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 65
+            "y": 69
           },
           "id": 175,
           "options": {
@@ -7359,7 +7531,7 @@
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 65
+            "y": 69
           },
           "id": 176,
           "options": {
@@ -7579,7 +7751,7 @@
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 69
+            "y": 73
           },
           "id": 177,
           "options": {
@@ -7683,7 +7855,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 79
+            "y": 83
           },
           "id": 178,
           "options": {
@@ -7792,7 +7964,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 79
+            "y": 83
           },
           "id": 179,
           "options": {
@@ -7867,7 +8039,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 86
+            "y": 90
           },
           "id": 180,
           "options": {
@@ -7982,7 +8154,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 86
+            "y": 90
           },
           "id": 181,
           "options": {
@@ -8039,7 +8211,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 69
       },
       "id": 217,
       "panels": [
@@ -8071,7 +8243,7 @@
             "h": 4,
             "w": 6,
             "x": 0,
-            "y": 66
+            "y": 70
           },
           "id": 182,
           "options": {
@@ -8147,7 +8319,7 @@
             "h": 4,
             "w": 6,
             "x": 6,
-            "y": 66
+            "y": 70
           },
           "id": 183,
           "options": {
@@ -8231,7 +8403,7 @@
             "h": 4,
             "w": 6,
             "x": 12,
-            "y": 66
+            "y": 70
           },
           "id": 184,
           "options": {
@@ -8307,7 +8479,7 @@
             "h": 4,
             "w": 6,
             "x": 18,
-            "y": 66
+            "y": 70
           },
           "id": 185,
           "options": {
@@ -8415,7 +8587,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 70
+            "y": 74
           },
           "id": 188,
           "options": {
@@ -8523,7 +8695,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 70
+            "y": 74
           },
           "id": 189,
           "options": {
@@ -8591,7 +8763,7 @@
             "h": 6,
             "w": 12,
             "x": 0,
-            "y": 77
+            "y": 81
           },
           "id": 191,
           "options": {
@@ -8669,7 +8841,7 @@
             "h": 6,
             "w": 12,
             "x": 12,
-            "y": 77
+            "y": 81
           },
           "id": 192,
           "options": {
@@ -8788,7 +8960,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 83
+            "y": 87
           },
           "id": 193,
           "options": {
@@ -8902,7 +9074,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 83
+            "y": 87
           },
           "id": 194,
           "options": {
@@ -8957,7 +9129,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 66
+        "y": 70
       },
       "id": 218,
       "panels": [
@@ -8989,7 +9161,7 @@
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 67
+            "y": 71
           },
           "id": 195,
           "options": {
@@ -9073,7 +9245,7 @@
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 67
+            "y": 71
           },
           "id": 196,
           "options": {
@@ -9148,7 +9320,7 @@
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 67
+            "y": 71
           },
           "id": 197,
           "options": {
@@ -9225,7 +9397,7 @@
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 67
+            "y": 71
           },
           "id": 198,
           "options": {
@@ -9301,7 +9473,7 @@
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 67
+            "y": 71
           },
           "id": 199,
           "options": {
@@ -9377,7 +9549,7 @@
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 67
+            "y": 71
           },
           "id": 200,
           "options": {
@@ -9485,7 +9657,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 71
+            "y": 75
           },
           "id": 201,
           "options": {
@@ -9593,7 +9765,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 71
+            "y": 75
           },
           "id": 202,
           "options": {
@@ -9699,7 +9871,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 78
+            "y": 82
           },
           "id": 203,
           "options": {
@@ -9813,7 +9985,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 78
+            "y": 82
           },
           "id": 204,
           "options": {
@@ -9868,7 +10040,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 67
+        "y": 71
       },
       "id": 219,
       "panels": [
@@ -9933,7 +10105,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 68
+            "y": 72
           },
           "id": 205,
           "options": {
@@ -10042,7 +10214,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 68
+            "y": 72
           },
           "id": 206,
           "options": {
@@ -10196,7 +10368,7 @@
             "h": 9,
             "w": 12,
             "x": 0,
-            "y": 76
+            "y": 80
           },
           "id": 207,
           "options": {
@@ -10311,7 +10483,7 @@
             "h": 9,
             "w": 12,
             "x": 12,
-            "y": 76
+            "y": 80
           },
           "id": 208,
           "options": {
@@ -10416,7 +10588,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 85
+            "y": 89
           },
           "id": 209,
           "options": {
@@ -10523,7 +10695,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 85
+            "y": 89
           },
           "id": 210,
           "options": {
