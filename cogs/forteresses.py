@@ -12,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
-from emojis import DICT_EMOJIS
+from emojis import emo
 from utils import (
     CONFIG_DIR,
     GgeTrackerLinkView,
@@ -60,7 +60,7 @@ class FortressActionView(GuardedView):
         self.btn_verify = discord.ui.Button(
             style=discord.ButtonStyle.secondary,
             label=t(langue, "fort_btn_verify", defaut="Vérifier ces cibles"),
-            emoji=DICT_EMOJIS.get("e_icon_search", "🔍"),
+            emoji=emo("e_icon_search"),
             custom_id="btn_fort_verify",
         )
         self.btn_verify.callback = self.callback_verify
@@ -68,7 +68,7 @@ class FortressActionView(GuardedView):
         self.btn_relaunch = discord.ui.Button(
             style=discord.ButtonStyle.primary,
             label=t(langue, "fort_btn_relaunch", defaut="Relancer (10 suivantes)"),
-            emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+            emoji=emo("e_refresh"),
             custom_id="btn_fort_relaunch",
         )
         self.btn_relaunch.callback = self.callback_relaunch
@@ -542,7 +542,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
 
         last_scan_str = await self.fetch_meta_scan(session, headers)
         lbl_last_scan = t(langue, "fort_lbl_last_scan", defaut="Dernier scan API :")
-        txt_last_scan = f"\n*{DICT_EMOJIS.get('e_std_satellite_antenna', '📡')} {lbl_last_scan} {last_scan_str}*"
+        txt_last_scan = f"\n*{emo('e_std_satellite_antenna')} {lbl_last_scan} {last_scan_str}*"
 
         if cibles_dispo:
             cibles_dispo.sort(key=lambda c: c["dist"] if c["dist"] != -1.0 else 99999)
@@ -1142,16 +1142,16 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
 
             details_royaumes = []
             if stats[1] > 0:
-                details_royaumes.append(f"{stats[1]} {DICT_EMOJIS.get('e_dungeon1', '🏰')}")
+                details_royaumes.append(f"{stats[1]} {emo('e_dungeon1')}")
             if stats[2] > 0:
-                details_royaumes.append(f"{stats[2]} {DICT_EMOJIS.get('e_dungeon2', '🏰')}")
+                details_royaumes.append(f"{stats[2]} {emo('e_dungeon2')}")
             if stats[3] > 0:
-                details_royaumes.append(f"{stats[3]} {DICT_EMOJIS.get('e_dungeon3', '🏰')}")
+                details_royaumes.append(f"{stats[3]} {emo('e_dungeon3')}")
 
             texte_royaumes = " │ ".join(details_royaumes)
             jour_rubis = f"{stats['rubies']:,}".replace(",", " ")
 
-            lignes.append(f"• **{day_fmt}** : {texte_royaumes} ➔ **{jour_rubis}** {DICT_EMOJIS.get('e_ruby', '💎')}")
+            lignes.append(f"• **{day_fmt}** : {texte_royaumes} ➔ **{jour_rubis}** {emo('e_ruby')}")
 
         tracker_url = build_ggetracker_url("/dungeons", campaign="fortress_history")
 

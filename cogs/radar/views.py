@@ -2,8 +2,8 @@ import logging
 
 import discord
 
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     GgeTrackerLinkView,
     GuardedView,
     build_ggetracker_url,
@@ -34,7 +34,7 @@ class RadarSettingsView(GuardedView):
         self.btn_puissance.label = t(langue, "rad_btn_pp", defaut="Puissance")
         self.btn_colombe.label = t(langue, "rad_btn_dove", defaut="Colombe")
         self.btn_fermer.label = t(langue, "rad_btn_close", defaut="Terminer et Fermer")
-        self.btn_fermer.emoji = DICT_EMOJIS.get("e_check", "✅")
+        self.btn_fermer.emoji = emo("e_check")
 
         self.update_buttons_state()
 
@@ -123,7 +123,7 @@ class RadarSettingsView(GuardedView):
             if self.entity_type == "guild"
             else t(self.langue, "rad_target_user", defaut="Le radar personnel")
         )
-        e_check = DICT_EMOJIS.get("e_check", "✅")
+        e_check = emo("e_check")
         msg = t(
             self.langue,
             "rad_prefs_saved",
@@ -153,7 +153,7 @@ class RadarAllianceSettingsView(GuardedView):
         self.btn_rangs.label = t(langue, "rad_alli_btn_rangs", defaut="Promotions/Rétrogradations")
         self.btn_infos.label = t(langue, "rad_alli_btn_infos", defaut="Changement Nom/Chef")
         self.btn_fermer.label = t(langue, "rad_btn_close", defaut="Terminer et Fermer")
-        self.btn_fermer.emoji = DICT_EMOJIS.get("e_check", "✅")
+        self.btn_fermer.emoji = emo("e_check")
 
         self.update_buttons_state()
 
@@ -218,7 +218,7 @@ class RadarAllianceSettingsView(GuardedView):
             if self.entity_type == "guild"
             else t(self.langue, "rad_target_global", defaut="Le radar global")
         )
-        e_check = DICT_EMOJIS.get("e_check", "✅")
+        e_check = emo("e_check")
         msg = t(
             self.langue,
             "rad_prefs_saved",

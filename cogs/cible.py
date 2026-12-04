@@ -12,9 +12,9 @@ from discord.ext import commands
 
 import observability as obs
 import utils
+from emojis import emo
 from utils import (
     CONFIG_DIR,
-    DICT_EMOJIS,
     GuardedView,
     alliance_autocomplete,
     format_num,
@@ -221,17 +221,17 @@ class TargetWizard(GuardedView):
         self.clear_items()
         embed = discord.Embed(color=discord.Color.blue())
 
-        e_next = DICT_EMOJIS.get("e_next", "⏭️")
-        e_last = DICT_EMOJIS.get("e_last", "⏮️")
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_refresh = DICT_EMOJIS.get("e_refresh", "🔄")
-        e_keyboard = DICT_EMOJIS.get("e_keyboard", "⌨️")
-        e_dove = DICT_EMOJIS.get("e_std_dove", "🕊️")
-        e_alli = DICT_EMOJIS.get("e_alliance", "🛡️")
-        e_green = DICT_EMOJIS.get("e_std_green_circle", "🟢")
-        e_sleep = DICT_EMOJIS.get("e_std_sleeping_face", "😴")
-        e_prohib = DICT_EMOJIS.get("e_std_prohibited", "🚫")
+        e_next = emo("e_next")
+        e_last = emo("e_last")
+        e_check = emo("e_check")
+        e_nocheck = emo("e_nocheck")
+        e_refresh = emo("e_refresh")
+        e_keyboard = emo("e_keyboard")
+        e_dove = emo("e_std_dove")
+        e_alli = emo("e_alliance")
+        e_green = emo("e_std_green_circle")
+        e_sleep = emo("e_std_sleeping_face")
+        e_prohib = emo("e_std_prohibited")
         e_ignore = "♾️"
 
         lbl_ignore = t(self.langue, "wizard_btn_ignore", defaut="Doesn't matter")
@@ -548,13 +548,13 @@ class CiblePaginationView(GuardedView):
         self.message = None
 
         self.btn_prev.label = t(langue, "target_btn_prev", defaut="Previous Page")
-        self.btn_prev.emoji = DICT_EMOJIS.get("e_last", "⏮️")
+        self.btn_prev.emoji = emo("e_last")
 
         self.btn_next.label = t(langue, "target_btn_next", defaut="Next Page")
-        self.btn_next.emoji = DICT_EMOJIS.get("e_next", "⏭️")
+        self.btn_next.emoji = emo("e_next")
 
         self.btn_rerun.label = t(langue, "target_btn_rerun", defaut="Rerun scan")
-        self.btn_rerun.emoji = DICT_EMOJIS.get("e_refresh", "🔄")
+        self.btn_rerun.emoji = emo("e_refresh")
 
         self.update_buttons()
 
@@ -606,7 +606,7 @@ class CiblePaginationView(GuardedView):
                 self.langue,
                 "target_err_rerun_cooldown",
                 seconds=math.ceil(wait),
-                defaut="{e_hourglass} Please wait {seconds}s before launching a new scan.",
+                defaut="{e_std_hourglass_not_done} Please wait {seconds}s before launching a new scan.",
             )
             return await interaction.response.send_message(msg, ephemeral=True)
         if len(self.cog._last_rerun) > 1000:
@@ -1000,16 +1000,16 @@ class CibleCog(commands.Cog):
         lbl_dist = t(langue, "target_cible_field_dist", defaut="Distance:")
         lbl_coords = t(langue, "target_cible_field_coords", defaut="Coordinates:")
 
-        e_peace = DICT_EMOJIS.get("e_peace", "🕊️")
-        e_players = DICT_EMOJIS.get("e_players", "👤")
-        e_alli_icon = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
-        e_lvl = DICT_EMOJIS.get("e_lvl", "⭐")
-        e_pp1 = DICT_EMOJIS.get("e_pp1", "⚔️")
-        e_honor = DICT_EMOJIS.get("e_honor", "🎖️")
-        e_glory = DICT_EMOJIS.get("e_glory", "🌟")
-        e_loot = DICT_EMOJIS.get("e_loot", "📦")
-        e_compass = DICT_EMOJIS.get("e_compass", "📍")
-        e_map = DICT_EMOJIS.get("e_map", "🗺️")
+        e_peace = emo("e_peace")
+        e_players = emo("e_players")
+        e_alli_icon = emo("e_alliance_icon")
+        e_lvl = emo("e_lvl")
+        e_pp1 = emo("e_pp1")
+        e_honor = emo("e_honor")
+        e_glory = emo("e_glory")
+        e_loot = emo("e_loot")
+        e_compass = emo("e_compass")
+        e_map = emo("e_map")
 
         for i in range(0, len(best_targets), chunk_size):
             chunk = best_targets[i : i + chunk_size]
@@ -1105,7 +1105,13 @@ class CibleCog(commands.Cog):
                 tot=nb_pages,
                 defaut=f"Page {page_num}/{nb_pages}",
             )
-            val_spy = t(langue, "target_cible_footer_spy", defaut="{e_icon_name} **SPY REQUIRED** before attack.")
+            # Crowdin locales already use {e_name}, so map it to the real key here.
+            val_spy = t(
+                langue,
+                "target_cible_footer_spy",
+                e_name=emo("e_icon_name"),
+                defaut="{e_icon_name} **SPY REQUIRED** before attack.",
+            )
             embed.add_field(name=titre_page, value=val_spy, inline=False)
 
             await setup_embed_footer(embed, interaction, langue)

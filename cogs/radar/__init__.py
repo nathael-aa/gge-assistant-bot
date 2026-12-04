@@ -5,8 +5,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     PaginationView,
     alliance_autocomplete,
     find_player_in_cache,
@@ -107,7 +107,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         }
         await save_surveillance_async(data)
 
-        e_check = DICT_EMOJIS.get("e_check", "✅")
+        e_check = emo("e_check")
         msg_success = t(
             langue,
             "rad_srv_setup_success",
@@ -151,10 +151,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         else:
             p_id, p_might = None, 0
 
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_bullseye = DICT_EMOJIS.get("e_std_bullseye", "🎯")
-        e_wink = DICT_EMOJIS.get("e_std_winking_face", "😉")
+        e_warning = emo("e_warning")
+        e_nocheck = emo("e_nocheck")
+        e_bullseye = emo("e_std_bullseye")
+        e_wink = emo("e_std_winking_face")
 
         if not p_id:
             msg_not_found = t(
@@ -261,10 +261,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         headers = await get_api_headers(interaction)
         a_id, a_name_real, members_dict = None, alliance_name, {}
 
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
-        e_wink = DICT_EMOJIS.get("e_std_winking_face", "😉")
+        e_warning = emo("e_warning")
+        e_nocheck = emo("e_nocheck")
+        e_alli = emo("e_alliance_icon")
+        e_wink = emo("e_std_winking_face")
 
         try:
             url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name)}"
@@ -399,8 +399,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                     del data["players"][pid]
                 break
 
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
+        e_check = emo("e_check")
+        e_warning = emo("e_warning")
 
         if cible_trouvee:
             await save_surveillance_async(data)
@@ -446,8 +446,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                     del data["alliances"][aid]
                 break
 
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
+        e_check = emo("e_check")
+        e_warning = emo("e_warning")
 
         if cible_trouvee:
             await save_surveillance_async(data)
@@ -490,10 +490,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
 
         mes_joueurs, mes_alliances = [], []
         lbl_sr = t(langue, "rad_list_no_reason", defaut="Sans raison")
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_bullseye = DICT_EMOJIS.get("e_std_bullseye", "🎯")
-        e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
+        e_check = emo("e_check")
+        e_nocheck = emo("e_nocheck")
+        e_bullseye = emo("e_std_bullseye")
+        e_alli = emo("e_alliance_icon")
 
         for pid, info in data.get("players", {}).items():
             if guild_id in info.get("guild_abonnes", {}):
@@ -514,11 +514,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 mes_alliances.append(f"{e_alli} **{info['name']}** ➔ *{prefs.get('raison', lbl_sr)}*\n└ {str_f}")
 
         if not mes_joueurs and not mes_alliances:
-            e_info = DICT_EMOJIS.get("e_information", "ℹ️")
+            e_info = emo("e_information")
             msg_empty = t(langue, "rad_srv_list_empty", defaut=f"{e_info} Le radar de ce serveur est vide !")
             return await interaction.followup.send(msg_empty)
 
-        e_detective = DICT_EMOJIS.get("e_std_man_detective", "🕵️‍♂️")
+        e_detective = emo("e_std_man_detective")
         embeds = []
         if mes_alliances:
             title_alli = t(langue, "rad_srv_list_title_alli", defaut=f"{e_detective} Radar Serveur - Alliances")
@@ -570,11 +570,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         else:
             p_id, p_might = None, 0
 
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_bullseye = DICT_EMOJIS.get("e_std_bullseye", "🎯")
-        e_wink = DICT_EMOJIS.get("e_std_winking_face", "😉")
-        e_down = DICT_EMOJIS.get("e_std_backhand_index_pointing_down", "👇")
+        e_warning = emo("e_warning")
+        e_nocheck = emo("e_nocheck")
+        e_bullseye = emo("e_std_bullseye")
+        e_wink = emo("e_std_winking_face")
+        e_down = emo("e_std_backhand_index_pointing_down")
 
         if not p_id:
             msg = t(
@@ -680,11 +680,11 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
 
         a_id, a_name_real, members_dict = None, alliance_name, {}
 
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
-        e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
-        e_wink = DICT_EMOJIS.get("e_std_winking_face", "😉")
-        e_down = DICT_EMOJIS.get("e_std_backhand_index_pointing_down", "👇")
+        e_warning = emo("e_warning")
+        e_nocheck = emo("e_nocheck")
+        e_alli = emo("e_alliance_icon")
+        e_wink = emo("e_std_winking_face")
+        e_down = emo("e_std_backhand_index_pointing_down")
 
         try:
             url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name)}"
@@ -829,8 +829,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                         del data["players"][pid]
                     break
 
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
+        e_check = emo("e_check")
+        e_warning = emo("e_warning")
 
         if cible_trouvee:
             await save_surveillance_async(data)
@@ -871,8 +871,8 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                         del data["alliances"][aid]
                     break
 
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
+        e_check = emo("e_check")
+        e_warning = emo("e_warning")
 
         if cible_trouvee:
             await save_surveillance_async(data)
@@ -906,10 +906,10 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         user_id = str(interaction.user.id)
 
         lbl_sr = t(langue, "rad_list_no_reason", defaut="Sans raison")
-        e_bullseye = DICT_EMOJIS.get("e_std_bullseye", "🎯")
-        e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
-        e_check = DICT_EMOJIS.get("e_check", "✅")
-        e_nocheck = DICT_EMOJIS.get("e_nocheck", "❌")
+        e_bullseye = emo("e_std_bullseye")
+        e_alli = emo("e_alliance_icon")
+        e_check = emo("e_check")
+        e_nocheck = emo("e_nocheck")
 
         mes_joueurs = []
         for pid, info in data.get("players", {}).items():
@@ -972,7 +972,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 mes_alliances.append(f"{e_alli} **{nom}** ➔ *{raison}*\n└ {str_filtres}")
 
         if not mes_joueurs and not mes_alliances:
-            e_info = DICT_EMOJIS.get("e_information", "ℹ️")
+            e_info = emo("e_information")
             msg = t(
                 langue,
                 "rad_list_empty",
@@ -980,7 +980,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             return await interaction.followup.send(msg)
 
-        e_detective = DICT_EMOJIS.get("e_std_man_detective", "🕵️‍♂️")
+        e_detective = emo("e_std_man_detective")
         embeds = []
         if mes_alliances:
             embed = discord.Embed(

@@ -7,9 +7,9 @@ from discord import app_commands
 from discord.ext import commands
 
 import observability as obs
+from emojis import emo
 from utils import (
     BRACKETS,
-    DICT_EMOJIS,
     EVENT_IDS,
     GuardedView,
     alliance_autocomplete,
@@ -19,11 +19,6 @@ from utils import (
     setup_embed_footer,
     t,
 )
-
-
-def get_emo(langue, default_emo):
-    k = "emo_ignore"
-    return t(langue, k, defaut=default_emo)
 
 
 def extract_p_name(p) -> str:
@@ -152,7 +147,7 @@ class LiveRankingView(GuardedView):
         self.clear_items()
 
         self.btn_prev = discord.ui.Button(
-            emoji=DICT_EMOJIS.get("e_last", "◀️"),
+            emoji=emo("e_last"),
             style=discord.ButtonStyle.primary,
             row=0,
             custom_id="rank_btn_prev",
@@ -161,7 +156,7 @@ class LiveRankingView(GuardedView):
 
         self.btn_refresh = discord.ui.Button(
             label="Refresh",
-            emoji=DICT_EMOJIS.get("e_refresh", "🔁"),
+            emoji=emo("e_refresh"),
             style=discord.ButtonStyle.secondary,
             row=0,
             custom_id="rank_btn_refresh",
@@ -169,7 +164,7 @@ class LiveRankingView(GuardedView):
         self.btn_refresh.callback = self.on_refresh
 
         self.btn_next = discord.ui.Button(
-            emoji=DICT_EMOJIS.get("e_next", "▶️"),
+            emoji=emo("e_next"),
             style=discord.ButtonStyle.primary,
             row=0,
             custom_id="rank_btn_next",
@@ -177,7 +172,7 @@ class LiveRankingView(GuardedView):
         self.btn_next.callback = self.on_next
 
         self.btn_first = discord.ui.Button(
-            emoji=DICT_EMOJIS.get("e_one", "1️⃣"),
+            emoji=emo("e_one"),
             style=discord.ButtonStyle.secondary,
             row=1,
             custom_id="rank_btn_first",
@@ -186,7 +181,7 @@ class LiveRankingView(GuardedView):
 
         self.btn_jump = discord.ui.Button(
             label=t(self.langue, "rank_btn_jump", defaut="Rang"),
-            emoji=DICT_EMOJIS.get("e_ranking", "🔢"),
+            emoji=emo("e_ranking"),
             style=discord.ButtonStyle.secondary,
             row=1,
             custom_id="rank_btn_jump",
@@ -591,13 +586,13 @@ class ClassementCog(commands.Cog):
             rank = 21
 
         if rank == 21:
-            return "{e_title_5}", "{e_level_title_3}"
+            return emo("e_title_5"), emo("e_level_title_3")
 
         tier = (rank - 1) // 4
         sub_level = (rank - 1) % 4
 
-        titles = ["{e_title_0}", "{e_title_1}", "{e_title_2}", "{e_title_3}", "{e_title_4}"]
-        levels = ["", "{e_level_title_1}", "{e_level_title_2}", "{e_level_title_3}"]
+        titles = [emo("e_title_0"), emo("e_title_1"), emo("e_title_2"), emo("e_title_3"), emo("e_title_4")]
+        levels = ["", emo("e_level_title_1"), emo("e_level_title_2"), emo("e_level_title_3")]
 
         return titles[tier], levels[sub_level]
 
@@ -617,9 +612,9 @@ class ClassementCog(commands.Cog):
         txt_none = t(langue, "prof_none", defaut="None")
 
         MEDAILLES = {
-            1: get_emo(langue, "{e_medal_gold}"),
-            2: get_emo(langue, "{e_medal_silver}"),
-            3: get_emo(langue, "{e_medal_bronze}"),
+            1: emo("e_medal_gold"),
+            2: emo("e_medal_silver"),
+            3: emo("e_medal_bronze"),
         }
 
         for p in chunk:
@@ -672,9 +667,7 @@ class ClassementCog(commands.Cog):
                 display_name = f"**{name}**"
 
             if event_name == "league" and not is_alliance:
-                title_raw, level_raw = self.get_league_title_and_level(klrid)
-                title_emo = get_emo(langue, title_raw) if title_raw else ""
-                level_emo = get_emo(langue, level_raw) if level_raw else ""
+                title_emo, level_emo = self.get_league_title_and_level(klrid)
                 titre_str = f"{title_emo}{level_emo}".strip()
 
                 medailles_str = ""
@@ -682,8 +675,7 @@ class ClassementCog(commands.Cog):
                     m_list = []
                     for med in klmo:
                         if len(med) == 2 and med[0] in [1, 2, 3] and med[1] > 0:
-                            m_raw = MEDAILLES.get(med[0], f"`[M{med[0]}]`")
-                            m_emo = get_emo(langue, m_raw)
+                            m_emo = MEDAILLES.get(med[0], f"`[M{med[0]}]`")
                             m_list.append(f"{m_emo}x{med[1]}")
                     if m_list:
                         medailles_str = f" {' '.join(m_list)}"
@@ -995,38 +987,38 @@ class ClassementCog(commands.Cog):
             STAT_MAP = {
                 "achievements": {
                     "name": t(langue, "cal_stat_achievements", defaut="Points de Succès"),
-                    "emoji": get_emo(langue, "{e_std_trophy}"),
+                    "emoji": emo("e_std_trophy"),
                     "color": discord.Color(0xF1C40F),
                 },
                 "plunder": {
                     "name": t(langue, "cal_stat_plunder", defaut="Points de Pillage"),
-                    "emoji": get_emo(langue, "{e_loot}"),
+                    "emoji": emo("e_loot"),
                     "color": discord.Color(0xD35400),
                 },
                 "honor": {
                     "name": t(langue, "cal_stat_honor", defaut="Points d'Honneur"),
-                    "emoji": get_emo(langue, "{e_honor}"),
+                    "emoji": emo("e_honor"),
                     "color": discord.Color(0xF8F9FA),
                 },
                 "might": {
                     "name": t(langue, "cal_stat_might", defaut="Points de Puissance"),
-                    "emoji": get_emo(langue, "{e_pp1}"),
+                    "emoji": emo("e_pp1"),
                     "color": discord.Color(0xC0392B),
                 },
                 "master": {
                     "name": t(langue, "cal_stat_master", defaut="Puissance de Construction"),
-                    "emoji": get_emo(langue, "{e_dungeon1}"),
+                    "emoji": emo("e_dungeon1"),
                     "color": discord.Color(0xE74C3C),
                 },
                 "legendary": {
                     "name": t(langue, "cal_stat_legendary", defaut="Niveau Légendaire"),
-                    "emoji": get_emo(langue, "{e_lvl}"),
+                    "emoji": emo("e_lvl"),
                     "color": discord.Color(0x5BC0BE),
                 },
             }
             stat_info = STAT_MAP.get(
                 statistic,
-                {"name": statistic.capitalize(), "emoji": get_emo(langue, "{e_stats}"), "color": discord.Color.gold()},
+                {"name": statistic.capitalize(), "emoji": emo("e_stats"), "color": discord.Color.gold()},
             )
 
             if statistic in ["plunder", "legendary"]:
@@ -1062,11 +1054,7 @@ class ClassementCog(commands.Cog):
                     )
                 )
 
-            bracket_icon = (
-                get_emo(langue, "{e_icon_points}")
-                if statistic in ["plunder", "legendary"]
-                else get_emo(langue, "{e_lvl}")
-            )
+            bracket_icon = emo("e_icon_points") if statistic in ["plunder", "legendary"] else emo("e_lvl")
             if statistic in ["plunder", "legendary"]:
                 nom_tranche = t(langue, "ev_bracket_all", defaut="Global Ranking")
             else:
@@ -1168,27 +1156,27 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "nomads": {
                     "name": t(langue, "cal_ev_nomad", defaut="Invasion des Nomades"),
-                    "emoji": get_emo(langue, "{e_nomads}"),
+                    "emoji": emo("e_nomads"),
                     "color": discord.Color(0xEDCB5A),
                 },
                 "foreigners": {
                     "name": t(langue, "cal_ev_realms", defaut="Guerre des Royaumes"),
-                    "emoji": get_emo(langue, "{e_war_realms}"),
+                    "emoji": emo("e_war_realms"),
                     "color": discord.Color(0x6C5CE7),
                 },
                 "samurais": {
                     "name": t(langue, "cal_ev_samurai", defaut="Invasion des Samouraïs"),
-                    "emoji": get_emo(langue, "{e_samurai}"),
+                    "emoji": emo("e_samurai"),
                     "color": discord.Color(0xD43C27),
                 },
                 "bloodcrows": {
                     "name": t(langue, "cal_ev_bloodcrow", defaut="Corbeaux de Sang"),
-                    "emoji": get_emo(langue, "{e_bloodcrow}"),
+                    "emoji": emo("e_bloodcrow"),
                     "color": discord.Color(0x8B001A),
                 },
                 "berimond": {
                     "name": t(langue, "cal_ev_berimond", defaut="Bataille de Bérimond"),
-                    "emoji": get_emo(langue, "{e_berimond}"),
+                    "emoji": emo("e_berimond"),
                     "color": discord.Color(0x0094FF),
                 },
             }
@@ -1196,7 +1184,7 @@ class ClassementCog(commands.Cog):
                 evenement,
                 {
                     "name": evenement.capitalize(),
-                    "emoji": get_emo(langue, "{e_events4}"),
+                    "emoji": emo("e_events4"),
                     "color": discord.Color(0x6C5CE7),
                 },
             )
@@ -1251,13 +1239,11 @@ class ClassementCog(commands.Cog):
                     embed_color = discord.Color(0x5865F2)
                 else:
                     embed_color = discord.Color(0x0094FF) if found_lid in [1, 3] else discord.Color(0xE74C3C)
-                titre = f"{get_emo(langue, '{e_berimond}')} {t(langue, 'cal_ev_berimond', defaut='Battle of Berimond')} — {camp_txt}\n{get_emo(langue, '{e_lvl}')} {lvl_txt}"
+                titre = f"{emo('e_berimond')} {t(langue, 'cal_ev_berimond', defaut='Battle of Berimond')} — {camp_txt}\n{emo('e_lvl')} {lvl_txt}"
             else:
                 nom_tranche_defaut = BRACKETS.get(str(found_lid), f"Bracket {found_lid}")
                 nom_tranche = t(langue, f"ev_bracket_{found_lid}", defaut=nom_tranche_defaut)
-                titre = (
-                    f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{get_emo(langue, '{e_lvl}')} {nom_tranche}"
-                )
+                titre = f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{emo('e_lvl')} {nom_tranche}"
                 embed_color = ev_info["color"]
 
             warning_msg = ""
@@ -1339,32 +1325,32 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "flora": {
                     "name": t(langue, "cal_ev_flora", defaut="Piège de la Flore Fatale"),
-                    "emoji": DICT_EMOJIS.get("e_FloraToken", "{e_floratoken}"),
+                    "emoji": emo("e_FloraToken"),
                     "color": discord.Color(0x81C24A),
                 },
                 "snowglobe": {
                     "name": t(langue, "cal_ev_snowglobe", defaut="La Boule à Neige Enchantée"),
-                    "emoji": DICT_EMOJIS.get("e_FrozenCarrot", "{e_frozencarrot}"),
+                    "emoji": emo("e_FrozenCarrot"),
                     "color": discord.Color(0xA5F3FC),
                 },
                 "hollowmoon": {
                     "name": t(langue, "cal_ev_hollowmoon", defaut="Invocation de Lune"),
-                    "emoji": DICT_EMOJIS.get("e_Moonegg", "{e_moonegg}"),
+                    "emoji": emo("e_Moonegg"),
                     "color": discord.Color(0xFF8D00),
                 },
                 "sandfortune": {
                     "name": t(langue, "cal_ev_sandfortune", defaut="Sables de Fortune"),
-                    "emoji": DICT_EMOJIS.get("e_Orange", "{e_orange}"),
+                    "emoji": emo("e_Orange"),
                     "color": discord.Color(0xFCD34D),
                 },
                 "banquet": {
                     "name": t(langue, "cal_ev_banquet", defaut="Banquet du Roi"),
-                    "emoji": DICT_EMOJIS.get("e_Cake", "{e_cake}"),
+                    "emoji": emo("e_Cake"),
                     "color": discord.Color(0xF59E0B),
                 },
                 "midnight": {
                     "name": t(langue, "cal_ev_midnight", defaut="Marché de Minuit"),
-                    "emoji": DICT_EMOJIS.get("e_Midnight_key", "{e_midnight_key}"),
+                    "emoji": emo("e_Midnight_key"),
                     "color": discord.Color(0x4F46E5),
                 },
             }
@@ -1372,7 +1358,7 @@ class ClassementCog(commands.Cog):
                 evenement,
                 {
                     "name": evenement.capitalize(),
-                    "emoji": DICT_EMOJIS.get("e_gacha_currency", "🪙"),
+                    "emoji": emo("e_gacha_currency"),
                     "color": discord.Color.gold(),
                 },
             )
@@ -1402,7 +1388,7 @@ class ClassementCog(commands.Cog):
 
             nom_tranche = t(langue, "ev_bracket_all", defaut="Global Ranking")
             mot_classement = t(langue, "ev_word_rank", defaut="Ranking")
-            bracket_icon = get_emo(langue, "{e_icon_points}")
+            bracket_icon = emo("e_icon_points")
             titre = f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{bracket_icon} {nom_tranche}"
 
             warning_msg = ""
@@ -1480,17 +1466,17 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "realms_current": {
                     "name": t(langue, "cal_ev_realms_current", defaut="Royaumes Extérieurs"),
-                    "emoji": get_emo(langue, "{e_war_realms}"),
+                    "emoji": emo("e_war_realms"),
                     "color": discord.Color(0xF25500),
                 },
                 "realms_finished": {
                     "name": t(langue, "cal_ev_realms_finished", defaut="Royaumes Extérieurs"),
-                    "emoji": get_emo(langue, "{e_war_realms}"),
+                    "emoji": emo("e_war_realms"),
                     "color": discord.Color(0xF25500),
                 },
                 "horizon": {
                     "name": t(langue, "cal_ev_horizon", defaut="Au-delà de l'Horizon"),
-                    "emoji": get_emo(langue, "{e_std_world_map}"),
+                    "emoji": emo("e_std_world_map"),
                     "color": discord.Color(0x3B8EA5),
                 },
             }
@@ -1498,7 +1484,7 @@ class ClassementCog(commands.Cog):
                 evenement,
                 {
                     "name": evenement.capitalize(),
-                    "emoji": DICT_EMOJIS.get("e_events4", "🛡️"),
+                    "emoji": emo("e_events4"),
                     "color": discord.Color(0xF25500),
                 },
             )
@@ -1531,7 +1517,7 @@ class ClassementCog(commands.Cog):
 
             nom_tranche = t(langue, "ev_bracket_cross_server", defaut="Cross-Server Ranking")
             mot_classement = t(langue, "ev_word_rank", defaut="Ranking")
-            bracket_icon = get_emo(langue, "{e_icon_points}")
+            bracket_icon = emo("e_icon_points")
             titre = f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{bracket_icon} {nom_tranche}"
 
             warning_msg = ""
@@ -1609,12 +1595,12 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "season": {
                     "name": t(langue, "cal_ev_season", defaut="Saison / Festival"),
-                    "emoji": get_emo(langue, "{e_std_trophy}"),
+                    "emoji": emo("e_std_trophy"),
                     "color": discord.Color(0xC084FC),
                 },
                 "league": {
                     "name": t(langue, "cal_ev_league", defaut="Ligue du Royaume"),
-                    "emoji": get_emo(langue, "{e_empirerankings}"),
+                    "emoji": emo("e_empirerankings"),
                     "color": discord.Color(0x008B45),
                 },
             }
@@ -1622,7 +1608,7 @@ class ClassementCog(commands.Cog):
                 evenement,
                 {
                     "name": evenement.capitalize(),
-                    "emoji": DICT_EMOJIS.get("e_leagueicon", "🛡️"),
+                    "emoji": emo("e_leagueicon"),
                     "color": discord.Color(0x008B45),
                 },
             )
@@ -1679,7 +1665,7 @@ class ClassementCog(commands.Cog):
                 nom_tranche_defaut = SEASON_BRACKET_NAMES.get(found_lid, f"Bracket {found_lid}")
                 nom_tranche = t(langue, f"season_bracket_{found_lid}", defaut=nom_tranche_defaut)
 
-            bracket_icon = get_emo(langue, "{e_lvl}")
+            bracket_icon = emo("e_lvl")
             mot_classement = t(langue, "ev_word_rank", defaut="Ranking")
             titre = f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{bracket_icon} {nom_tranche}"
 
@@ -1769,22 +1755,22 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "shapeshifters": {
                     "name": t(langue, "cal_ev_shape", defaut="Les Métamorphes"),
-                    "emoji": DICT_EMOJIS.get("e_shapeshifter", "👹"),
+                    "emoji": emo("e_shapeshifter"),
                     "color": discord.Color(0x8E44AD),
                 },
                 "nobility": {
                     "name": t(langue, "cal_ev_nobility", defaut="Concours de Noblesse"),
-                    "emoji": get_emo(langue, "{e_std_crown}"),
+                    "emoji": emo("e_std_crown"),
                     "color": discord.Color(0xF1C40F),
                 },
                 "woa": {
                     "name": t(langue, "cal_ev_woa", defaut="Guerre des Alliances"),
-                    "emoji": get_emo(langue, "{e_woa_points}"),
+                    "emoji": emo("e_woa_points"),
                     "color": discord.Color(0x2ECC71),
                 },
                 "patronage": {
                     "name": t(langue, "cal_ev_patronage", defaut="Patronage"),
-                    "emoji": DICT_EMOJIS.get("e_patronage", "🪙"),
+                    "emoji": emo("e_patronage"),
                     "color": discord.Color(0xE67E22),
                 },
             }
@@ -1792,7 +1778,7 @@ class ClassementCog(commands.Cog):
                 evenement,
                 {
                     "name": evenement.capitalize(),
-                    "emoji": DICT_EMOJIS.get("e_events4", "🏆"),
+                    "emoji": emo("e_events4"),
                     "color": discord.Color.gold(),
                 },
             )
@@ -1835,11 +1821,11 @@ class ClassementCog(commands.Cog):
 
             if evenement in ["woa", "patronage"]:
                 nom_tranche = t(langue, "ev_bracket_all", defaut="Global Ranking")
-                bracket_icon = get_emo(langue, "{e_events4}")
+                bracket_icon = emo("e_events4")
             elif evenement == "shapeshifters":
                 nom_tranche_defaut = BRACKETS.get(str(found_lid), f"Bracket {found_lid}")
                 nom_tranche = t(langue, f"ev_bracket_{found_lid}", defaut=nom_tranche_defaut)
-                bracket_icon = get_emo(langue, "{e_lvl}")
+                bracket_icon = emo("e_lvl")
             else:
                 NOBILITY_BRACKET_NAMES = {
                     7: "Legendary (70+)",
@@ -1852,7 +1838,7 @@ class ClassementCog(commands.Cog):
                 }
                 nom_tranche_defaut = NOBILITY_BRACKET_NAMES.get(found_lid, f"Bracket {found_lid}")
                 nom_tranche = t(langue, f"nobility_bracket_{found_lid}", defaut=nom_tranche_defaut)
-                bracket_icon = get_emo(langue, "{e_lvl}")
+                bracket_icon = emo("e_lvl")
 
             mot_classement = t(langue, "ev_word_rank", defaut="Ranking")
             titre = f"{ev_info['emoji']} {mot_classement} {ev_info['name']}\n{bracket_icon} {nom_tranche}"
@@ -1955,57 +1941,57 @@ class ClassementCog(commands.Cog):
             CAT_MAP = {
                 "alliance_honor": {
                     "name": t(langue, "cal_stat_honor", defaut="Points d'Honneur"),
-                    "emoji": get_emo(langue, "{e_honor}"),
+                    "emoji": emo("e_honor"),
                     "color": discord.Color(0xF8F9FA),
                 },
                 "alliance_might": {
                     "name": t(langue, "cal_stat_might", defaut="Points de Puissance"),
-                    "emoji": get_emo(langue, "{e_pp2}"),
+                    "emoji": emo("e_pp2"),
                     "color": discord.Color(0xC0392B),
                 },
                 "alliance_command": {
                     "name": t(langue, "cal_stat_command", defaut="Points de Commandement"),
-                    "emoji": DICT_EMOJIS.get("e_alliance_icon", "🛡️"),
+                    "emoji": emo("e_alliance_icon"),
                     "color": discord.Color(0x95A5A6),
                 },
                 "alliance_cargo": {
                     "name": t(langue, "cal_stat_cargo", defaut="Points de Fret"),
-                    "emoji": get_emo(langue, "{e_pointscargo}"),
+                    "emoji": emo("e_pointscargo"),
                     "color": discord.Color(0x38BDF8),
                 },
                 "alliance_nomad": {
                     "name": t(langue, "cal_ev_nomad", defaut="Invasion des Nomades"),
-                    "emoji": get_emo(langue, "{e_nomads}"),
+                    "emoji": emo("e_nomads"),
                     "color": discord.Color(0xEDCB5A),
                 },
                 "alliance_foreigners": {
                     "name": t(langue, "cal_ev_realms", defaut="Guerre des Royaumes"),
-                    "emoji": get_emo(langue, "{e_war_realms}"),
+                    "emoji": emo("e_war_realms"),
                     "color": discord.Color(0x6C5CE7),
                 },
                 "alliance_samurais": {
                     "name": t(langue, "cal_ev_samurai", defaut="Invasion des Samouraïs"),
-                    "emoji": get_emo(langue, "{e_samurai}"),
+                    "emoji": emo("e_samurai"),
                     "color": discord.Color(0xD43C27),
                 },
                 "alliance_berimond": {
                     "name": t(langue, "cal_ev_berimond", defaut="Bataille de Bérimond"),
-                    "emoji": get_emo(langue, "{e_berimond}"),
+                    "emoji": emo("e_berimond"),
                     "color": discord.Color(0x0094FF),
                 },
                 "alliance_bloodcrows": {
                     "name": t(langue, "cal_ev_bloodcrow", defaut="Corbeaux de Sang"),
-                    "emoji": get_emo(langue, "{e_bloodcrow}"),
+                    "emoji": emo("e_bloodcrow"),
                     "color": discord.Color(0x8B001A),
                 },
                 "alliance_league": {
                     "name": t(langue, "cal_ev_league", defaut="Ligue du Royaume"),
-                    "emoji": get_emo(langue, "{e_std_trophy}"),
+                    "emoji": emo("e_std_trophy"),
                     "color": discord.Color(0x008B45),
                 },
                 "alliance_horizon": {
                     "name": t(langue, "cal_ev_horizon", defaut="Au-delà de l'Horizon"),
-                    "emoji": get_emo(langue, "{e_std_world_map}"),
+                    "emoji": emo("e_std_world_map"),
                     "color": discord.Color(0x3B8EA5),
                 },
             }
@@ -2013,7 +1999,7 @@ class ClassementCog(commands.Cog):
                 categorie,
                 {
                     "name": categorie.capitalize(),
-                    "emoji": get_emo(langue, "{e_alliance_icon}"),
+                    "emoji": emo("e_alliance_icon"),
                     "color": discord.Color.gold(),
                 },
             )

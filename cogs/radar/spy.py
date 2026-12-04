@@ -9,9 +9,9 @@ import discord
 from discord.ext import tasks
 
 import observability as obs
+from emojis import emo
 from utils import (
     CONFIG_DIR,
-    DICT_EMOJIS,
     SUPPORTED_LANGS,
     build_ggetracker_url,
     format_num,
@@ -241,19 +241,19 @@ class RadarSpyMixin:
                     targets_by_server[srv] = {"alliances": [], "players": []}
                 targets_by_server[srv]["players"].append((radar_target_id(p_id), p_info))
 
-            e_alli = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
-            e_crown = DICT_EMOJIS.get("e_std_crown", "👑")
-            e_door = DICT_EMOJIS.get("e_std_door", "🚪")
-            e_green = DICT_EMOJIS.get("e_std_green_circle", "🟢")
-            e_red = DICT_EMOJIS.get("e_std_red_circle", "🔴")
-            e_inc = DICT_EMOJIS.get("e_std_chart_increasing", "📈")
-            e_dec = DICT_EMOJIS.get("e_std_chart_decreasing", "📉")
-            e_honor = DICT_EMOJIS.get("e_honor", "🎖️")
-            e_warning = DICT_EMOJIS.get("e_warning", "⚠️")
-            e_time = DICT_EMOJIS.get("e_time", "⏱️")
-            e_dove = DICT_EMOJIS.get("e_std_dove", "🕊️")
-            e_swords = DICT_EMOJIS.get("e_std_crossed_swords", "⚔️")
-            e_refresh = DICT_EMOJIS.get("e_refresh", "🔄")
+            e_alli = emo("e_alliance_icon")
+            e_crown = emo("e_std_crown")
+            e_door = emo("e_std_door")
+            e_green = emo("e_std_green_circle")
+            e_red = emo("e_std_red_circle")
+            e_inc = emo("e_std_chart_increasing")
+            e_dec = emo("e_std_chart_decreasing")
+            e_honor = emo("e_honor")
+            e_warning = emo("e_warning")
+            e_time = emo("e_time")
+            e_dove = emo("e_std_dove")
+            e_swords = emo("e_std_crossed_swords")
+            e_refresh = emo("e_refresh")
 
             for serveur, targets in targets_by_server.items():
                 self._serveur_courant = serveur

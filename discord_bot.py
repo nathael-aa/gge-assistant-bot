@@ -27,7 +27,6 @@ from utils import (
     BASE_DATA_PATH,
     BOT_VERSION,
     CONFIG_DIR,
-    DICT_EMOJIS,
     JOUEURS_DIR,
     MON_ID_DISCORD,
     SERVEURS_DIR,
@@ -178,39 +177,37 @@ class WelcomeView(GuardedView):
         super().__init__(timeout=None)
 
     def get_welcome_embed(self, lang="fr"):
-        title = t(lang, "welcome_title", defaut="{e_guides} Welcome to GGE Assistant!").format(**DICT_EMOJIS)
-        desc = t(lang, "welcome_desc", defaut="Here is how to get started:").format(**DICT_EMOJIS)
+        title = t(lang, "welcome_title", defaut="{e_std_winking_face} Welcome to GGE Assistant!")
+        desc = t(lang, "welcome_desc", defaut="Here is how to get started:")
 
         embed = discord.Embed(title=title, description=desc, color=0x0B1D51)
 
         embed.add_field(
-            name=t(lang, "welcome_step1_title", defaut="{e_one} Configuration").format(**DICT_EMOJIS),
-            value=t(lang, "welcome_step1_desc", defaut="Use </setup:0> to configure your profile.").format(
-                **DICT_EMOJIS
-            ),
+            name=t(lang, "welcome_step1_title", defaut="{e_one} Configuration"),
+            value=t(lang, "welcome_step1_desc", defaut="Use </setup:0> to configure your profile."),
             inline=False,
         )
         embed.add_field(
-            name=t(lang, "welcome_step2_title", defaut="{e_two} Tools").format(**DICT_EMOJIS),
-            value=t(lang, "welcome_step2_desc", defaut="Type </help:0> to see all commands.").format(**DICT_EMOJIS),
+            name=t(lang, "welcome_step2_title", defaut="{e_two} Tools"),
+            value=t(lang, "welcome_step2_desc", defaut="Type </help:0> to see all commands."),
             inline=False,
         )
         embed.add_field(
-            name=t(lang, "welcome_step3_title", defaut="{e_three} Server Setup").format(**DICT_EMOJIS),
+            name=t(lang, "welcome_step3_title", defaut="{e_three} Server Setup"),
             value=t(
                 lang,
                 "welcome_step3_desc",
                 defaut="Use </server-setup:0> to interactively configure all your server alerts, channels, and pings in one place (Admins only).",
-            ).format(**DICT_EMOJIS),
+            ),
             inline=False,
         )
 
-        embed.set_footer(text=t(lang, "welcome_footer", defaut="Select your language below.").format(**DICT_EMOJIS))
+        embed.set_footer(text=t(lang, "welcome_footer", defaut="Select your language below."))
         return embed
 
     @discord.ui.button(
         label="Français",
-        emoji=DICT_EMOJIS.get("e_flagfrench", "🇫🇷"),
+        emoji="🇫🇷",
         style=discord.ButtonStyle.secondary,
         custom_id="welc_fr",
     )
@@ -219,7 +216,7 @@ class WelcomeView(GuardedView):
 
     @discord.ui.button(
         label="English",
-        emoji=DICT_EMOJIS.get("e_flagunitedkingdom", "🇬🇧"),
+        emoji="🇬🇧",
         style=discord.ButtonStyle.secondary,
         custom_id="welc_en",
     )
@@ -228,7 +225,7 @@ class WelcomeView(GuardedView):
 
     @discord.ui.button(
         label="Deutsch",
-        emoji=DICT_EMOJIS.get("e_flaggermany", "🇩🇪"),
+        emoji="🇩🇪",
         style=discord.ButtonStyle.secondary,
         custom_id="welc_de",
     )
@@ -237,7 +234,7 @@ class WelcomeView(GuardedView):
 
     @discord.ui.button(
         label="Čeština",
-        emoji=DICT_EMOJIS.get("e_flagczech", "🇨🇿"),
+        emoji="🇨🇿",
         style=discord.ButtonStyle.secondary,
         custom_id="welc_cs",
     )
@@ -331,6 +328,11 @@ class GGEAssistantBot(commands.Bot):
         self.session = RateLimitedSession(limit=20, delay=0.05, connector=connecteur_ipv4)
 
         # =======================================
+        # EMOJIS (avant les cogs : certains appellent emo() à l'import)
+        # =======================================
+        await sync_and_load_emojis(self, auto_upload=True)
+
+        # =======================================
         # CHARGEMENT DES COGS
         # =======================================
         logger.info("🔌 [Bot] Chargement des modules ...")
@@ -396,11 +398,6 @@ class GGEAssistantBot(commands.Bot):
         self.web_site = web.TCPSite(self.web_runner, "0.0.0.0", 5011)
         await self.web_site.start()
         logger.info("🌐 [Webhook] Serveur web en écoute sur le port 5011.")
-
-        # =======================================
-        # Upload emojis
-        # =======================================
-        await sync_and_load_emojis(self, auto_upload=True)
 
         # =======================================
         # IDs DES COMMANDES (mentions </cmd:id> cliquables)

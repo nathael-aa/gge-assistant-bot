@@ -12,7 +12,6 @@ from discord.ext import commands, tasks
 
 import observability as obs
 from utils import (
-    DICT_EMOJIS,
     SERVEURS_DIR,
     get_guild_config,
     get_server_config,
@@ -411,7 +410,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 "hub_setup_perms",
                 salon=channel.mention,
                 defaut="{e_error} Je dois avoir la permission de voir le salon, d'envoyer des messages, des embeds et de **créer des fils de discussion (threads)** dans {salon}.",
-            ).format(**DICT_EMOJIS)
+            )
             return await interaction.followup.send(msg)
 
         data = await load_hub_config()
@@ -450,7 +449,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
             categorie=categorie.upper(),
             salon=channel.mention,
             defaut="{e_check} **Configuration validée !** Les annonces de type `{categorie}` seront publiées dans {salon}.",
-        ).format(**DICT_EMOJIS)
+        )
 
         if ping_format:
             msg_ping = t(langue, "hub_setup_ping", role=ping_format, defaut="\nLe rôle {role} sera mentionné.")
@@ -569,7 +568,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 "hub_stop_success",
                 categorie=categorie.upper(),
                 defaut="{e_check} Les actualités de type `{categorie}` ont été désactivées pour ce serveur.",
-            ).format(**DICT_EMOJIS)
+            )
             await interaction.followup.send(msg)
         else:
             msg_fail = t(
@@ -577,7 +576,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 "hub_stop_fail",
                 categorie=categorie.upper(),
                 defaut="{e_warning} Les actualités de type `{categorie}` n'étaient pas configurées sur ce serveur.",
-            ).format(**DICT_EMOJIS)
+            )
             await interaction.followup.send(msg_fail)
 
     async def fetch_latest_news(self):

@@ -38,6 +38,9 @@ jobs:
       - name: Validate locales (i18n)
         run: python scripts/check_locales.py
 
+      - name: Validate emojis
+        run: python scripts/check_emojis.py
+
       - name: Unit tests
         run: python -m pytest -q
 

@@ -783,7 +783,7 @@
     "target_err_no_setup": "{e_warning} **Stop!** You must set up your search engine filters first:",
     "target_err_no_target_valid": "{e_error} No player matching your strict filters was found (Scanned API pages).",
     "target_err_not_yours": "{e_nocheck} This radar scan is not yours.",
-    "target_err_rerun_cooldown": "{e_hourglass} Please wait **{seconds}s** before launching a new scan.",
+    "target_err_rerun_cooldown": "{e_std_hourglass_not_done} Please wait **{seconds}s** before launching a new scan.",
     "target_lbl_calc_rerun": "{e_icon_search} *Launching a new radar scan...*",
     "target_lbl_date_data": "{e_std_stopwatch} **Data dated from:**",
     "target_load_desc": "Querying database directly and sorting...",

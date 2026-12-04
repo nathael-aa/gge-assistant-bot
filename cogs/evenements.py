@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
+from emojis import emo
 from utils import (
     CONFIG_DIR,
     SUPPORTED_LANGS,
@@ -478,10 +479,10 @@ class EvenementsCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Evenements] Erreur génération rapport alliance : {e}")
             obs.record_error(source="command", scope="event_alliance", exception=e, cog="events")
-            return await interaction.followup.send(f"{{e_error}} Erreur interne : {e}")
+            return await interaction.followup.send(f"{emo('e_error')} Erreur interne : {e}")
 
         if not embed:
-            return await interaction.followup.send(f"{{e_error}} {error_or_lignes}")
+            return await interaction.followup.send(f"{emo('e_error')} {error_or_lignes}")
 
         alliance_id = None
         cache = await get_cached_data(serveur)

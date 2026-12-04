@@ -492,7 +492,7 @@ async def prompt_vote_if_lucky(interaction: discord.Interaction, probability_per
 
     view = discord.ui.View()
 
-    btn_vote = discord.ui.Button(label=btn_vote_lbl, url=vote_url, emoji=DICT_EMOJIS.get("e_sparkles", "✨"))
+    btn_vote = discord.ui.Button(label=btn_vote_lbl, url=vote_url, emoji=DICT_EMOJIS.get("e_std_star", "✨"))
     view.add_item(btn_vote)
 
     btn_review = discord.ui.Button(label=btn_review_lbl, url=review_url, emoji=DICT_EMOJIS.get("e_main", "⭐"))

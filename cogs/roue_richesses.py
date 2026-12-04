@@ -9,8 +9,8 @@ from discord import app_commands
 from discord.ext import commands
 
 import observability as obs
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     GgeTrackerLinkView,
     PaginationView,
     _get_api_timestamp,
@@ -246,8 +246,8 @@ class RoueRichessesCog(commands.Cog):
                 ),
             ).replace(",", " ")
 
-            e_players = DICT_EMOJIS.get("e_players", "👤")
-            e_woa_points = DICT_EMOJIS.get("e_woa_points", "🎟️")
+            e_players = emo("e_players")
+            e_woa_points = emo("e_woa_points")
 
             lignes, j_vus = [], set()
             for ev in all_events:
@@ -342,7 +342,7 @@ class RoueRichessesCog(commands.Cog):
             all_players = all_players[:100]
 
             lignes = []
-            e_woa = DICT_EMOJIS.get("e_woa_points", "")
+            e_woa = emo("e_woa_points")
 
             for idx, p in enumerate(all_players):
                 rang = idx + 1

@@ -5,8 +5,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     GgeTrackerLinkView,
     PaginationView,
     add_ggetracker_button,
@@ -102,9 +102,7 @@ class FailleCog(commands.Cog):
         event_id, snapshot_date = await self.get_latest_rift_snapshot(headers)
         if not snapshot_date:
             return await interaction.followup.send(
-                t(langue, "rift_err_no_data", defaut="{e_error} No active Rift event or data unavailable.").format(
-                    **DICT_EMOJIS
-                )
+                t(langue, "rift_err_no_data", defaut="{e_error} No active Rift event or data unavailable.")
             )
 
         highlight_ali = None
@@ -132,13 +130,13 @@ class FailleCog(commands.Cog):
                             rank = ali_data.get("rank", 1)
                             target_local_page = (rank - 1) // 20
                         else:
-                            emo = DICT_EMOJIS.get("e_information", "ℹ️")
+                            icon = emo("e_information")
                             return await interaction.followup.send(
                                 t(
                                     langue,
                                     "rift_search_none",
                                     ali=alliance,
-                                    defaut=f"{emo} The alliance **{alliance}** was not found in the current Rift event.",
+                                    defaut=f"{icon} The alliance **{alliance}** was not found in the current Rift event.",
                                 )
                             )
             except Exception as e:
@@ -163,8 +161,8 @@ class FailleCog(commands.Cog):
                         err_text = (await r.text())[:150]
                         logger.error(f"❌ [Faille] API Rank Erreur {r.status} : {err_text}")
                         if not alliances:
-                            emo = DICT_EMOJIS.get("e_error", "❌")
-                            return await interaction.followup.send(f"{emo} **API Error ({r.status})** : `{err_text}`")
+                            icon = emo("e_error")
+                            return await interaction.followup.send(f"{icon} **API Error ({r.status})** : `{err_text}`")
                         break
 
                     data = await r.json()
@@ -177,17 +175,13 @@ class FailleCog(commands.Cog):
                 logger.error(f"❌ [Faille] Erreur lors de la pagination Rift : {e}")
                 if not alliances:
                     return await interaction.followup.send(
-                        t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}").format(
-                            **DICT_EMOJIS
-                        )
+                        t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}")
                     )
                 break
 
         if not alliances:
             return await interaction.followup.send(
-                t(langue, "rift_no_alliances", defaut="{e_information} No alliances found in this category.").format(
-                    **DICT_EMOJIS
-                )
+                t(langue, "rift_no_alliances", defaut="{e_information} No alliances found in this category.")
             )
 
         try:
@@ -197,7 +191,7 @@ class FailleCog(commands.Cog):
 
         tracker_url = build_ggetracker_url("/rift-raid", campaign="rift_rank")
 
-        e_div = DICT_EMOJIS.get(f"e_division{division}", "🏅")
+        e_div = emo(f"e_division{division}", "🏅")
         titre = t(
             langue,
             "rift_rank_title",
@@ -268,9 +262,7 @@ class FailleCog(commands.Cog):
         event_id, snapshot_date = await self.get_latest_rift_snapshot(headers)
         if not snapshot_date or not event_id:
             return await interaction.followup.send(
-                t(langue, "rift_err_no_data", defaut="{e_error} No active Rift event or data unavailable.").format(
-                    **DICT_EMOJIS
-                )
+                t(langue, "rift_err_no_data", defaut="{e_error} No active Rift event or data unavailable.")
             )
 
         ali_id = None
@@ -285,8 +277,8 @@ class FailleCog(commands.Cog):
                     if r.status != 200:
                         err = (await r.text())[:150]
                         logger.error(f"❌ [Faille] Erreur Search API ({r.status}) : {err}")
-                        emo = DICT_EMOJIS.get("e_error", "❌")
-                        return await interaction.followup.send(f"{emo} **API Error (Search {r.status})** : `{err}`")
+                        icon = emo("e_error")
+                        return await interaction.followup.send(f"{icon} **API Error (Search {r.status})** : `{err}`")
 
                     data_search = await r.json()
                     results = data_search.get("alliances", [])
@@ -298,23 +290,19 @@ class FailleCog(commands.Cog):
                                 "rift_search_none",
                                 ali=alliance,
                                 defaut=f"{{e_information}} The alliance **{alliance}** was not found in the current event.",
-                            ).format(**DICT_EMOJIS)
+                            )
                         )
 
                     ali_id = results[0].get("alliance_id")
             except Exception as e:
                 logger.error(f"❌ [Faille] Erreur recherche alliance : {e}")
                 return await interaction.followup.send(
-                    t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}").format(
-                        **DICT_EMOJIS
-                    )
+                    t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}")
                 )
 
         if not ali_id:
             return await interaction.followup.send(
-                t(langue, "rift_err_no_ali_id", defaut="{e_error} Unable to determine the alliance ID.").format(
-                    **DICT_EMOJIS
-                )
+                t(langue, "rift_err_no_ali_id", defaut="{e_error} Unable to determine the alliance ID.")
             )
 
         url_hist = f"{self.api_base}/rift-raid/alliance/{ali_id}/{event_id}"
@@ -326,19 +314,19 @@ class FailleCog(commands.Cog):
                             langue,
                             "rift_err_no_history",
                             defaut="{e_information} No historical data found for this alliance.",
-                        ).format(**DICT_EMOJIS)
+                        )
                     )
                 if r.status != 200:
                     err = (await r.text())[:150]
                     logger.error(f"❌ [Faille] Erreur History API ({r.status}) : {err}")
-                    emo = DICT_EMOJIS.get("e_error", "❌")
-                    return await interaction.followup.send(f"{emo} **API Error (History {r.status})** : `{err}`")
+                    icon = emo("e_error")
+                    return await interaction.followup.send(f"{icon} **API Error (History {r.status})** : `{err}`")
 
                 data_hist = await r.json()
         except Exception as e:
             logger.error(f"❌ [Faille] Erreur chargement historique alliance Rift : {e}")
             return await interaction.followup.send(
-                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}").format(**DICT_EMOJIS)
+                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}")
             )
 
         analysis = data_hist.get("analysis", [])
@@ -347,9 +335,7 @@ class FailleCog(commands.Cog):
 
         if not analysis:
             return await interaction.followup.send(
-                t(
-                    langue, "rift_err_no_points", defaut="{e_information} The alliance hasn't scored any points yet."
-                ).format(**DICT_EMOJIS)
+                t(langue, "rift_err_no_points", defaut="{e_information} The alliance hasn't scored any points yet.")
             )
 
         def parse_rift_date(date_str):
@@ -372,10 +358,10 @@ class FailleCog(commands.Cog):
         current_score = f"{latest_entry.get('score', 0):,}".replace(",", " ")
         current_rank = latest_entry.get("rank", "?")
 
-        e_div = DICT_EMOJIS.get(f"e_division{current_div}", "🏅")
-        e_listitem = DICT_EMOJIS.get("e_listitem", "📆")
-        e_std_scroll = DICT_EMOJIS.get("e_std_scroll", "📆")
-        e_rift = DICT_EMOJIS.get("e_riftraid", "🌌")
+        e_div = emo(f"e_division{current_div}", "🏅")
+        e_listitem = emo("e_listitem")
+        e_std_scroll = emo("e_std_scroll")
+        e_rift = emo("e_riftraid")
 
         synth_text = t(
             langue,

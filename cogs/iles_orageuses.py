@@ -11,8 +11,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     SERVEURS_DIR,
     GgeTrackerLinkView,
     GuardedView,
@@ -67,20 +67,20 @@ FORT_LEVELS_MAPPING = {
     10: {"lvl": 40, "desc": "40"},
     11: {"lvl": 50, "desc": "50"},
     7: {"lvl": 60, "desc": "60"},
-    12: {"lvl": 60, "desc": f"60 {DICT_EMOJIS.get('e_std_shield', '🛡️')}"},
+    12: {"lvl": 60, "desc": f"60 {emo('e_std_shield')}"},
     8: {"lvl": 70, "desc": "70"},
-    13: {"lvl": 70, "desc": f"70 {DICT_EMOJIS.get('e_std_shield', '🛡️')}"},
+    13: {"lvl": 70, "desc": f"70 {emo('e_std_shield')}"},
     9: {"lvl": 80, "desc": "80"},
-    14: {"lvl": 80, "desc": f"80 {DICT_EMOJIS.get('e_std_shield', '🛡️')}"},
+    14: {"lvl": 80, "desc": f"80 {emo('e_std_shield')}"},
 }
 
 ISLE_RESOURCE_MAPPING = {
-    1: {"key": "storm_res_wood", "def": "Wood", "qty": f"40,000 {DICT_EMOJIS.get('e_wood', '🪵')}"},
-    4: {"key": "storm_res_wood", "def": "Wood", "qty": f"20,000 {DICT_EMOJIS.get('e_wood', '🪵')}"},
-    2: {"key": "storm_res_stone", "def": "Stone", "qty": f"40,000 {DICT_EMOJIS.get('e_stone', '🪨')}"},
-    5: {"key": "storm_res_stone", "def": "Stone", "qty": f"20,000 {DICT_EMOJIS.get('e_stone', '🪨')}"},
-    3: {"key": "storm_res_aqua", "def": "Aquamarine", "qty": f"52,000 {DICT_EMOJIS.get('e_aquamarine_brut', '💎')}"},
-    6: {"key": "storm_res_aqua", "def": "Aquamarine", "qty": f"11,500 {DICT_EMOJIS.get('e_aquamarine_brut', '💎')}"},
+    1: {"key": "storm_res_wood", "def": "Wood", "qty": f"40,000 {emo('e_wood')}"},
+    4: {"key": "storm_res_wood", "def": "Wood", "qty": f"20,000 {emo('e_wood')}"},
+    2: {"key": "storm_res_stone", "def": "Stone", "qty": f"40,000 {emo('e_stone')}"},
+    5: {"key": "storm_res_stone", "def": "Stone", "qty": f"20,000 {emo('e_stone')}"},
+    3: {"key": "storm_res_aqua", "def": "Aquamarine", "qty": f"52,000 {emo('e_aquamarine_brut')}"},
+    6: {"key": "storm_res_aqua", "def": "Aquamarine", "qty": f"11,500 {emo('e_aquamarine_brut')}"},
 }
 
 
@@ -105,7 +105,7 @@ class RefreshOnlyView(GuardedView):
         self.message = None
         self.refresh_btn = discord.ui.Button(
             style=discord.ButtonStyle.primary,
-            emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+            emoji=emo("e_refresh"),
             label=t(langue, "btn_refresh", defaut="Refresh"),
         )
         self.refresh_btn.callback = callback_func
@@ -128,8 +128,8 @@ class LocalPaginationView(GuardedView):
         self.embeds = embeds
         self.current_page = 0
         self.message = None
-        self.btn_prev.emoji = DICT_EMOJIS.get("e_last", "⏮️")
-        self.btn_next.emoji = DICT_EMOJIS.get("e_next", "⏭️")
+        self.btn_prev.emoji = emo("e_last")
+        self.btn_next.emoji = emo("e_next")
         self.update_buttons()
 
     async def on_timeout(self):
@@ -559,7 +559,7 @@ class IlesOrageusesCog(commands.Cog):
             items_par_page = 15
             total_pages = (len(forts_filtres) - 1) // items_par_page + 1
             titre_base = t(langue, "cmd_storm_forts_title", defaut="{e_aquamarineforts} Available Storm Forts")
-            last_update = f"\n*{{e_time}} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
+            last_update = f"\n*{emo('e_time')} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
             lbl_att_left = t(langue, "storm_att_left", defaut="att. left")
 
             for i in range(0, len(forts_filtres), items_par_page):
@@ -579,14 +579,14 @@ class IlesOrageusesCog(commands.Cog):
                     if availability in [2, 3]:
                         try:
                             dt = datetime.fromisoformat(fort.get("available_at", "").replace("Z", "+00:00"))
-                            time_str = f" | {{e_time}} <t:{int(dt.timestamp())}:R>"
+                            time_str = f" | {emo('e_time')} <t:{int(dt.timestamp())}:R>"
                         except Exception:
                             pass
                     lignes_description.append(
-                        f"**Lvl. {desc}** | {{e_compass}} `({x}:{y})` | {{e_attaque}} {attaques} {lbl_att_left}{time_str}"
+                        f"**Lvl. {desc}** | {emo('e_compass')} `({x}:{y})` | {emo('e_attaque')} {attaques} {lbl_att_left}{time_str}"
                     )
 
-                embed.description = ("\n".join(lignes_description) + "\n" + last_update).format(**DICT_EMOJIS)
+                embed.description = "\n".join(lignes_description) + "\n" + last_update
                 await setup_embed_footer(embed, interaction, langue)
                 embeds.append(embed)
 
@@ -598,7 +598,7 @@ class IlesOrageusesCog(commands.Cog):
             if isinstance(view, LocalPaginationView):
                 refresh_btn = discord.ui.Button(
                     style=discord.ButtonStyle.primary,
-                    emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+                    emoji=emo("e_refresh"),
                     label=t(langue, "btn_refresh", defaut="Refresh"),
                 )
                 refresh_btn.callback = refresh_callback
@@ -695,7 +695,7 @@ class IlesOrageusesCog(commands.Cog):
             total_pages = (len(isles) - 1) // items_par_page + 1
 
             titre_base = t(langue, "cmd_storm_isles_title", defaut="{e_aquamarineiles} Storm Islands")
-            last_update = f"\n*{{e_refresh}} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
+            last_update = f"\n*{emo('e_refresh')} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
             lbl_free, lbl_respawns, lbl_unknown_state = (
                 t(langue, "storm_isle_free", defaut="Free!"),
                 t(langue, "storm_isle_respawns", defaut="Respawns:"),
@@ -721,9 +721,9 @@ class IlesOrageusesCog(commands.Cog):
                     etat = isle.get("state")
 
                     if etat == 0:
-                        ligne = f"{{e_greencirclebullet}} **{res_nom}** | {{e_compass}} `({x}:{y})` | *{lbl_free}*"
+                        ligne = f"{emo('e_greencirclebullet')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | *{lbl_free}*"
                     elif etat == 1:
-                        ligne = f"{{e_std_red_circle}} **{res_nom}** | {{e_compass}} `({x}:{y})` | {{e_std_shield}} {isle.get('occupier_name') or lbl_unknown_player} (*{isle.get('occupier_alliance_name') or lbl_none_alliance}*)"
+                        ligne = f"{emo('e_std_red_circle')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {emo('e_std_shield')} {isle.get('occupier_name') or lbl_unknown_player} (*{isle.get('occupier_alliance_name') or lbl_none_alliance}*)"
                     elif etat == 2:
                         try:
                             ts = int(
@@ -732,12 +732,12 @@ class IlesOrageusesCog(commands.Cog):
                             time_str = f"<t:{ts}:R>"
                         except Exception:
                             time_str = t(langue, "storm_isle_soon", defaut="Soon")
-                        ligne = f"{{e_time}} **{res_nom}** | {{e_compass}} `({x}:{y})` | {lbl_respawns} {time_str}"
+                        ligne = f"{emo('e_time')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {lbl_respawns} {time_str}"
                     else:
-                        ligne = f"{{e_information}} **{res_nom}** | {{e_compass}} `({x}:{y})` | {lbl_unknown_state}"
+                        ligne = f"{emo('e_information')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {lbl_unknown_state}"
                     lignes_description.append(ligne)
 
-                embed.description = ("\n".join(lignes_description) + "\n" + last_update).format(**DICT_EMOJIS)
+                embed.description = "\n".join(lignes_description) + "\n" + last_update
                 await setup_embed_footer(embed, interaction, langue)
                 embeds.append(embed)
 
@@ -749,7 +749,7 @@ class IlesOrageusesCog(commands.Cog):
             if isinstance(view, LocalPaginationView):
                 refresh_btn = discord.ui.Button(
                     style=discord.ButtonStyle.primary,
-                    emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+                    emoji=emo("e_refresh"),
                     label=t(langue, "btn_refresh", defaut="Refresh"),
                 )
                 refresh_btn.callback = refresh_callback
@@ -814,7 +814,7 @@ class IlesOrageusesCog(commands.Cog):
             desc_total = t(
                 langue, "storm_occ_total", count=len(isles), defaut=f"Total islands under control: **{len(isles)}**"
             )
-            last_update = f"\n*{{e_refresh}} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
+            last_update = f"\n*{emo('e_refresh')} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
 
             for i in range(0, len(isles), items_par_page):
                 page_items = isles[i : i + items_par_page]
@@ -825,7 +825,7 @@ class IlesOrageusesCog(commands.Cog):
                     url=tracker_url,
                 )
                 lignes_description = [
-                    f"{{e_compass}} `({isle.get('position_x')}:{isle.get('position_y')})` | {get_isle_name(isle.get('isle_id'), langue)}"
+                    f"{emo('e_compass')} `({isle.get('position_x')}:{isle.get('position_y')})` | {get_isle_name(isle.get('isle_id'), langue)}"
                     for isle in page_items
                 ]
                 embed.description += "\n".join(lignes_description) + "\n" + last_update
@@ -840,7 +840,7 @@ class IlesOrageusesCog(commands.Cog):
             if isinstance(view, LocalPaginationView):
                 refresh_btn = discord.ui.Button(
                     style=discord.ButtonStyle.primary,
-                    emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+                    emoji=emo("e_refresh"),
                     label=t(langue, "btn_refresh", defaut="Refresh"),
                 )
                 refresh_btn.callback = refresh_callback
@@ -895,7 +895,7 @@ class IlesOrageusesCog(commands.Cog):
 
         tracker_url = build_ggetracker_url("/storm-tracker", campaign="storm_status")
         embed = discord.Embed(
-            title=t(langue, "cmd_storm_status_title", defaut="{e_std_satellite} Storm Islands Status"),
+            title=t(langue, "cmd_storm_status_title", defaut="{e_std_satellite_antenna} Storm Islands Status"),
             color=self.clr_status,
             url=tracker_url,
         )
@@ -1262,7 +1262,7 @@ class IlesOrageusesCog(commands.Cog):
             )
 
         lignes = []
-        e_cargo = DICT_EMOJIS.get("e_pointscargo", "")
+        e_cargo = emo("e_pointscargo")
 
         for r_idx, p in enumerate(players):
             rang = r_idx + 1
@@ -1402,15 +1402,15 @@ class IlesOrageusesCog(commands.Cog):
         )
         titre = t(
             langue, "cmd_storm_setup_isles_title", defaut="{e_greencirclebullet} Storm Islands Alerts Configured!"
-        ).format(**DICT_EMOJIS)
+        )
         embed = discord.Embed(title=titre, color=self.clr_setup, description=desc)
 
         val_yes = t(langue, "storm_setup_yes", defaut="Yes")
         val_no = t(langue, "storm_setup_no", defaut="No")
         val_no_mention = t(langue, "storm_setup_no_mention", defaut="No mention")
 
-        emo_yes = DICT_EMOJIS.get("e_greencirclebullet", "🟢")
-        emo_no = DICT_EMOJIS.get("e_tomatobulletpoint", "🔴")
+        emo_yes = emo("e_greencirclebullet")
+        emo_no = emo("e_tomatobulletpoint")
 
         etat_big = f"{emo_yes} {val_yes}" if ping_big else f"{emo_no} {val_no}"
         etat_small = f"{emo_yes} {val_yes}" if ping_small else f"{emo_no} {val_no}"
@@ -1550,9 +1550,7 @@ class IlesOrageusesCog(commands.Cog):
             lvl=min_level.value,
             defaut=f"Fort notifications (Level {min_level.value}+) will be sent in {channel.mention}.",
         )
-        titre = t(langue, "cmd_storm_setup_forts_title", defaut="{e_greencirclebullet} Fort Alerts Configured!").format(
-            **DICT_EMOJIS
-        )
+        titre = t(langue, "cmd_storm_setup_forts_title", defaut="{e_greencirclebullet} Fort Alerts Configured!")
         embed = discord.Embed(title=titre, color=self.clr_setup, description=desc)
 
         val_no_mention = t(langue, "storm_setup_no_mention", defaut="No mention")
@@ -1792,9 +1790,7 @@ class IlesOrageusesCog(commands.Cog):
                                     y=y,
                                     defaut=f"**{res_nom}** will spawn at **<t:{int(ts)}:T>** (<t:{int(ts)}:R>)\n{{e_compass}} Coords: `{x}:{y}`",
                                 )
-                                embed = discord.Embed(
-                                    title=titre, description=desc.format(**DICT_EMOJIS), color=self.clr_isles
-                                )
+                                embed = discord.Embed(title=titre, description=desc, color=self.clr_isles)
 
                                 try:
                                     sent_msg = await self._send_with_retry(channel, content=msg_content, embed=embed)
@@ -1875,9 +1871,7 @@ class IlesOrageusesCog(commands.Cog):
                                         y=y,
                                         defaut=f"A **Level {desc_str} Fort** will be attackable at **<t:{int(ts)}:T>** (<t:{int(ts)}:R>)\n{{e_compass}} Coords: `{x}:{y}`",
                                     )
-                                    embed = discord.Embed(
-                                        title=titre, description=desc.format(**DICT_EMOJIS), color=self.clr_forts
-                                    )
+                                    embed = discord.Embed(title=titre, description=desc, color=self.clr_forts)
 
                                     msg_content = fort_ping_role if fort_ping_role else None
                                     try:
@@ -1934,11 +1928,11 @@ class IlesOrageusesCog(commands.Cog):
                     if is_fort:
                         emb.title = t(
                             langue_alert, "alert_fort_spawned_title", defaut="{e_aquamarineforts} Fort Available!"
-                        ).format(**DICT_EMOJIS)
+                        )
                     else:
                         emb.title = t(
                             langue_alert, "alert_storm_spawned_title", defaut="{e_aquamarineiles} Island Spawned!"
-                        ).format(**DICT_EMOJIS)
+                        )
 
                     emb.description = t(
                         langue_alert,
@@ -1947,7 +1941,7 @@ class IlesOrageusesCog(commands.Cog):
                         x=alert["x"],
                         y=alert["y"],
                         defaut=f"**{alert['res_nom']}** is now available!\n{{e_compass}} Coords: `{alert['x']}:{alert['y']}`",
-                    ).format(**DICT_EMOJIS)
+                    )
 
                     edits_by_channel.setdefault(msg.channel.id, []).append((alert, emb, True))
                     continue
@@ -1967,11 +1961,11 @@ class IlesOrageusesCog(commands.Cog):
                         if is_fort:
                             emb.title = t(
                                 langue_alert, "alert_fort_captured_title", defaut="{e_aquamarineforts} Fort Captured!"
-                            ).format(**DICT_EMOJIS)
+                            )
                         else:
                             emb.title = t(
                                 langue_alert, "alert_storm_captured_title", defaut="{e_aquamarineiles} Island Captured!"
-                            ).format(**DICT_EMOJIS)
+                            )
 
                         emb.description = t(
                             langue_alert,
@@ -1982,7 +1976,7 @@ class IlesOrageusesCog(commands.Cog):
                             occupier=occupier,
                             alliance=alliance,
                             defaut=f"**{alert['res_nom']}** was captured by **{occupier}** (*{alliance}*)!\n{{e_compass}} Coords: `{x}:{y}`",
-                        ).format(**DICT_EMOJIS)
+                        )
 
                         edits_by_channel.setdefault(msg.channel.id, []).append((alert, emb, False))
                     else:

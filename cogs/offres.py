@@ -7,9 +7,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from emojis import emo
 from utils import (
     CONFIG_DIR,
-    DICT_EMOJIS,
     GuardedView,
     format_num,
     get_api_headers,
@@ -93,7 +93,7 @@ class OffersSetupView(GuardedView):
             prefs = data["guilds"][self.guild_id]
             await save_json_async(self.alerts_file, data, ensure_ascii=False)
 
-            e_check = DICT_EMOJIS.get("e_check", "✅")
+            e_check = emo("e_check")
             cats_localized = [t(self.langue, f"offres_cat_{v}", defaut=CAT_MAPPING[v][1]) for v in self.selected_cats]
             cats_str = ", ".join(cats_localized)
 

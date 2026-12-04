@@ -9,8 +9,8 @@ from discord import app_commands
 from discord.ext import commands
 
 import observability as obs
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     GgeTrackerLinkView,
     PaginationView,
     _get_api_timestamp,
@@ -170,16 +170,16 @@ class AlliancesCog(commands.Cog):
 
             embeds = []
             rank_emojis = {
-                0: DICT_EMOJIS.get("e_0_", "{e_0_}"),
-                1: DICT_EMOJIS.get("e_1_", "{e_1_}"),
-                2: DICT_EMOJIS.get("e_2_", "{e_2_}"),
-                3: DICT_EMOJIS.get("e_3_", "{e_3_}"),
-                4: DICT_EMOJIS.get("e_4_", "{e_4_}"),
-                5: DICT_EMOJIS.get("e_5_", "{e_5_}"),
-                6: DICT_EMOJIS.get("e_6_", "{e_6_}"),
-                7: DICT_EMOJIS.get("e_7_", "{e_7_}"),
-                8: DICT_EMOJIS.get("e_8_", "{e_8_}"),
-                9: DICT_EMOJIS.get("e_9_", "{e_9_}"),
+                0: emo("e_0_"),
+                1: emo("e_1_"),
+                2: emo("e_2_"),
+                3: emo("e_3_"),
+                4: emo("e_4_"),
+                5: emo("e_5_"),
+                6: emo("e_6_"),
+                7: emo("e_7_"),
+                8: emo("e_8_"),
+                9: emo("e_9_"),
             }
             chunk_size = 15
             nb_pages = max(1, (len(members) - 1) // chunk_size + 1)
@@ -223,7 +223,7 @@ class AlliancesCog(commands.Cog):
                 for m in chunk:
                     lvl = m.get("level", 0)
                     leg = m.get("leg_level", m.get("leg", 0))
-                    emoji = rank_emojis.get(int(m.get("rank", 9)), DICT_EMOJIS.get("e_players", "👤"))
+                    emoji = rank_emojis.get(int(m.get("rank", 9)), emo("e_players"))
                     memb_txt += f"{emoji} **{m.get('name', txt_unknown)}** ({lvl}/{leg}) ➔ {format_num(m.get('might', 0))} | {format_num(m.get('fame', 0))}\n"
 
                 memb_title = t(
@@ -622,7 +622,7 @@ class AlliancesCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Profils - Alliance] Erreur property search : {e}")
             return await interaction.followup.send(
-                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}").format(**DICT_EMOJIS)
+                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}")
             )
 
         if not alliance_id:
@@ -650,7 +650,7 @@ class AlliancesCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Profils - Alliance] Erreur property carto : {e}")
             return await interaction.followup.send(
-                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}").format(**DICT_EMOJIS)
+                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Erreur technique : {e}")
             )
 
         if not carto_data:
@@ -665,32 +665,32 @@ class AlliancesCog(commands.Cog):
         PROP_TYPES = {
             3: {
                 "name": t(langue, "prop_capital", defaut="Capitale"),
-                "emoji": DICT_EMOJIS.get("e_castle3", "{e_castle3}"),
+                "emoji": emo("e_castle3"),
             },
             22: {
                 "name": t(langue, "prop_city", defaut="Cité Marchande"),
-                "emoji": DICT_EMOJIS.get("e_castle22", "{e_castle22}"),
+                "emoji": emo("e_castle22"),
             },
             23: {
                 "name": t(langue, "prop_tower", defaut="Tour Royale"),
-                "emoji": DICT_EMOJIS.get("e_castle23", "{e_castle23}"),
+                "emoji": emo("e_castle23"),
             },
             26: {
                 "name": t(langue, "prop_monument", defaut="Monument"),
-                "emoji": DICT_EMOJIS.get("e_castle26", "{e_castle26}"),
+                "emoji": emo("e_castle26"),
             },
             28: {
                 "name": t(langue, "prop_lab", defaut="Laboratoire"),
-                "emoji": DICT_EMOJIS.get("e_castle28", "{e_castle28}"),
+                "emoji": emo("e_castle28"),
             },
         }
 
         REALM_EMOJIS = {
-            0: DICT_EMOJIS.get("e_dungeon0", "{e_dungeon0}"),
-            1: DICT_EMOJIS.get("e_dungeon1", "{e_dungeon1}"),
-            2: DICT_EMOJIS.get("e_dungeon2", "{e_dungeon2}"),
-            3: DICT_EMOJIS.get("e_dungeon3", "{e_dungeon3}"),
-            4: DICT_EMOJIS.get("e_dungeon4", "{e_dungeon4}"),
+            0: emo("e_dungeon0"),
+            1: emo("e_dungeon1"),
+            2: emo("e_dungeon2"),
+            3: emo("e_dungeon3"),
+            4: emo("e_dungeon4"),
         }
 
         all_props = []
@@ -1071,8 +1071,8 @@ class AlliancesCog(commands.Cog):
         embeds = []
         chunk_size = 10
 
-        e_peace_ic = DICT_EMOJIS.get("e_peace", "🕊️")
-        e_atk_ic = DICT_EMOJIS.get("e_attaque", "⚔️")
+        e_peace_ic = emo("e_peace")
+        e_atk_ic = emo("e_attaque")
 
         lignes_colombes = [
             f"{e_peace_ic} **{c['name']}** ({format_num(c['pp'])} PP) ➔ Fin: <t:{c['fin']}:R>" for c in colombes

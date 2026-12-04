@@ -7,11 +7,11 @@ import re
 import discord
 from discord.ext import commands
 
+from emojis import DICT_EMOJIS, EMOJI_ALIASES, emo, local_emoji_files, sync_and_load_emojis
 from utils import BASE_DIR, LOCALES_DIR, async_json_load
 
 logger = logging.getLogger("GGE_Bot")
 
-EMOJI_REGEX = re.compile(r"<(a?):([a-zA-Z0-9_]+):([0-9]+)>")
 T_KEY_REGEX = re.compile(r'\bt\s*\(\s*[^,]+,\s*["\']([a-zA-Z0-9_]+)["\']')
 EXCLUDE_DIRS = (".git", "__pycache__", "venv", ".venv", "logs", "data")
 
@@ -130,188 +130,77 @@ class AdminI18n(commands.Cog):
         )
         await ctx.send(embed=embed, file=discord_file)
 
-    @commands.command(name="emojis_list", hidden=True)
-    async def emojis_list(self, ctx):
-        """[CACHÉE] !emojis_list : Scan le code pour trouver tous les émojis utilisés."""
-        msg_wait = await ctx.send("⏳ **Scan du code en cours...**")
-
-        def _scan_emojis():
-            found = {}
-            for root, dirs, files in os.walk(BASE_DIR):
-                dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
-                for file in files:
-                    if file.endswith((".py", ".json", ".sh")):
-                        filepath = os.path.join(root, file)
-                        try:
-                            with open(filepath, encoding="utf-8") as f:
-                                for animated, name, emoji_id in EMOJI_REGEX.findall(f.read()):
-                                    full_emoji = f"<{animated}:{name}:{emoji_id}>"
-                                    rel_path = os.path.relpath(filepath, BASE_DIR)
-                                    found.setdefault(full_emoji, set()).add(rel_path)
-                        except Exception:
-                            pass
-            return found
-
-        try:
-            emojis_found = await asyncio.to_thread(_scan_emojis)
-        except Exception as e:
-            logger.error(f"❌ [AdminI18n] Erreur scan des émojis : {e}")
-            return await msg_wait.edit(content="❌ Erreur pendant le scan des emojis.")
-
-        if not emojis_found:
-            return await msg_wait.edit(
-                content="ℹ️ Aucun émoji `<:name:id>` détecté dans le code (normal si tout est centralisé)."
-            )
-
-        report_lines = ["=== RAPPORT DES EMOJIS UTILISÉS DANS LE CODE ===\n"]
-        for emoji, paths in sorted(emojis_found.items()):
-            report_lines.append(f"{emoji} :")
-            for path in sorted(paths):
-                report_lines.append(f"  └─ {path}")
-            report_lines.append("")
-
-        discord_file = discord.File(
-            fp=io.BytesIO("\n".join(report_lines).encode("utf-8")),
-            filename="emojis_report.txt",
-        )
-        try:
-            await msg_wait.delete()
-        except Exception:
-            pass
-        await ctx.send(
-            f"✅ **Scan terminé !** J'ai trouvé **{len(emojis_found)}** émojis uniques dans le code source.",
-            file=discord_file,
-        )
-
     @commands.command(name="check_emojis", hidden=True)
     async def check_emojis(self, ctx):
-        """[CACHÉE] Vérifie si le bot a accès à tous les émojis du code."""
-        msg_wait = await ctx.send("⏳ **Scanner d'émojis en cours d'analyse...**")
-        bot_emoji_ids = {str(e.id) for e in self.bot.emojis}
-
+        """[CACHÉE] !check_emojis : compare assets/emojis, l'application Discord et les émojis chargés."""
+        local = {p.stem.lower() for p in await asyncio.to_thread(local_emoji_files)}
         try:
-            app_emojis = await self.bot.fetch_application_emojis()
-            bot_emoji_ids.update(str(e.id) for e in app_emojis)
+            app = await self.bot.fetch_application_emojis()
         except Exception as e:
-            logger.warning(f"⚠️ [AdminI18n] Impossible de récupérer les émojis d'application : {e}")
+            logger.error(f"❌ [AdminI18n] Erreur check_emojis : {e}")
+            return await ctx.send("❌ Impossible de récupérer les émojis d'application.")
 
-        def _scan_missing_emojis():
-            missing = {}
-            for root, dirs, files in os.walk(BASE_DIR):
-                dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
-                for file in files:
-                    if file.endswith((".py", ".json")):
-                        filepath = os.path.join(root, file)
-                        try:
-                            with open(filepath, encoding="utf-8") as f:
-                                for animated, name, emoji_id in EMOJI_REGEX.findall(f.read()):
-                                    if emoji_id not in bot_emoji_ids:
-                                        full_tag = f"<{animated}:{name}:{emoji_id}>"
-                                        missing.setdefault(full_tag, set()).add(file)
-                        except Exception:
-                            pass
-            return missing
-
-        try:
-            missing_emojis = await asyncio.to_thread(_scan_missing_emojis)
-        except Exception as e:
-            logger.error(f"❌ [AdminI18n] Erreur scan_missing_emojis : {e}")
-            return await msg_wait.edit(content="❌ Erreur lors de l'analyse des émojis manquants.")
-
-        if not missing_emojis:
-            return await msg_wait.edit(
-                content="✅ **Parfait !** Le bot a les droits sur **TOUS** les émojis restants dans le code."
-            )
-
-        embed = discord.Embed(
-            title="⚠️ Émojis inaccessibles détectés",
-            description=f"Le bot ne possède pas les droits pour **{len(missing_emojis)}** émojis trouvés dans le code.",
-            color=discord.Color.orange(),
-        )
-        for emoji_tag, files_set in list(missing_emojis.items())[:20]:
-            embed.add_field(
-                name=f"`{emoji_tag}`",
-                value=f"📁 {', '.join(f'`{f}`' for f in sorted(files_set))}",
-                inline=False,
-            )
-
-        fichier_joint = None
-        if len(missing_emojis) > 20:
-            embed.set_footer(text="⚠️ Affichage limité à 20. Consultez le fichier joint pour la liste complète.")
-            lignes_rapport = [
-                f"🚨 RAPPORT DES ÉMOJIS FANTÔMES ({len(missing_emojis)} trouvés)\n",
-            ]
-            for tag, files_set in missing_emojis.items():
-                lignes_rapport.append(f"▶ Émoji : {tag}")
-                lignes_rapport.append(f"  Présent dans : {', '.join(sorted(files_set))}\n")
-            fichier_joint = discord.File(
-                fp=io.BytesIO("\n".join(lignes_rapport).encode("utf-8")),
-                filename="emojis_fantomes_rapport.txt",
-            )
-        else:
-            embed.set_footer(text="Fin du rapport.")
-
-        try:
-            await msg_wait.delete()
-        except Exception:
-            pass
-        await ctx.send(embed=embed, file=fichier_joint)
-
-    @commands.command(name="check_bad_emojis", hidden=True)
-    async def check_bad_emojis(self, ctx):
-        """[CACHÉE] Traque les erreurs de syntaxe comme <<: ou >ID>."""
-        msg_wait = await ctx.send("🔍 **Recherche des émojis malformés en cours...**")
-        regexes = [
-            re.compile(r"<<a?:[a-zA-Z0-9_]+:\d+>"),
-            re.compile(r">\d+>"),
-            re.compile(r"<a?:[a-zA-Z0-9_]+:\d+>>"),
+        app_names = {e.name.lower() for e in app}
+        app_markup = {str(e) for e in app}
+        expected_keys = {f"e_{name}" for name in local} | set(EMOJI_ALIASES)
+        problems = {
+            "Images sans émoji sur l'application (upload raté : redémarre le bot)": local - app_names,
+            "Clés non chargées (affichées ▫️ ou en brut)": expected_keys - set(DICT_EMOJIS),
+            "Émojis chargés mais absents de l'application (redémarre le bot)": {
+                k for k, v in DICT_EMOJIS.items() if v.startswith("<") and v not in app_markup
+            },
+            "Émojis de l'application sans image (`!emojis_prune`)": app_names - local,
+        }
+        lines = [
+            f"**{title}** ({len(names)}) : " + ", ".join(f"`{n}`" for n in sorted(names))[:900]
+            for title, names in problems.items()
+            if names
         ]
+        summary = f"{len(local)} images, {len(app)} émojis d'application, {len(DICT_EMOJIS)} clés chargées."
+        await ctx.send(f"⚠️ {summary}\n" + "\n".join(lines) if lines else f"✅ {summary} Tout correspond.")
 
-        def _scan_bad_emojis():
-            trouvees = {}
-            for root, dirs, files in os.walk(BASE_DIR):
-                dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
-                for file in files:
-                    if file.endswith((".py", ".json")):
-                        filepath = os.path.join(root, file)
-                        try:
-                            with open(filepath, encoding="utf-8") as f:
-                                for i, line in enumerate(f, start=1):
-                                    for regex in regexes:
-                                        matches = regex.findall(line)
-                                        if matches:
-                                            trouvees.setdefault(file, []).append(f"Ligne {i} : `{matches[0]}`")
-                        except Exception:
-                            pass
-            return trouvees
+        # Same custom emoji in every embed field: shows on screen which fields render it (from_dict on purpose).
+        sample = emo("e_fort")
+        await ctx.send(
+            embed=discord.Embed.from_dict(
+                {
+                    "title": f"{sample} titre",
+                    "description": f"{sample} description",
+                    "author": {"name": f"{sample} auteur"},
+                    "fields": [{"name": f"{sample} nom de champ", "value": f"{sample} valeur", "inline": False}],
+                    "footer": {"text": f"{sample} pied de page"},
+                }
+            )
+        )
 
+    @commands.command(name="emojis_prune", hidden=True)
+    async def emojis_prune(self, ctx, confirm: str = ""):
+        """[CACHÉE] !emojis_prune [confirm] : supprime les émojis d'application sans image dans assets/emojis."""
+        local = {p.stem.lower() for p in await asyncio.to_thread(local_emoji_files)}
         try:
-            erreurs_trouvees = await asyncio.to_thread(_scan_bad_emojis)
+            extra = [e for e in await self.bot.fetch_application_emojis() if e.name.lower() not in local]
         except Exception as e:
-            logger.error(f"❌ [AdminI18n] Erreur scan_bad_emojis : {e}")
-            return await msg_wait.edit(content="❌ Erreur lors de l'analyse.")
+            logger.error(f"❌ [AdminI18n] Erreur emojis_prune : {e}")
+            return await ctx.send("❌ Impossible de récupérer les émojis d'application.")
 
-        if not erreurs_trouvees:
-            return await msg_wait.edit(
-                content="✅ **Code 100% propre !** Aucune balise malformée (`<<:` ou `>>` ou `>ID>`) n'a été détectée."
+        if not extra:
+            return await ctx.send("✅ Aucun émoji d'application en trop.")
+        names = ", ".join(f"`{e.name}`" for e in extra)[:1500]
+        if confirm != "confirm":
+            return await ctx.send(
+                f"🧹 **{len(extra)}** émoji(s) sans image dans `assets/emojis` : {names}\n"
+                "Vérifie qu'aucun n'est encore utilisé, puis lance `!emojis_prune confirm`."
             )
 
-        embed = discord.Embed(
-            title="⚠️ Syntaxe d'émoji cassée",
-            description="J'ai trouvé des restes de mauvais copier-coller dans ces fichiers :",
-            color=discord.Color.red(),
-        )
-        for file, erreurs in erreurs_trouvees.items():
-            valeur = "\n".join(erreurs[:10])
-            if len(erreurs) > 10:
-                valeur += f"\n*... et {len(erreurs) - 10} autres erreurs.*"
-            embed.add_field(name=f"📁 `{file}`", value=valeur, inline=False)
-
-        try:
-            await msg_wait.delete()
-        except Exception:
-            pass
-        await ctx.send(embed=embed)
+        deleted = 0
+        for emoji in extra:
+            try:
+                await emoji.delete()
+                deleted += 1
+            except Exception as e:
+                logger.warning(f"⚠️ [AdminI18n] Suppression de {emoji.name} impossible : {e}")
+        await sync_and_load_emojis(self.bot)
+        await ctx.send(f"🗑️ **{deleted}/{len(extra)}** émoji(s) supprimé(s) de l'application.")
 
     @commands.command(name="export_app_emojis", hidden=True)
     async def export_app_emojis(self, ctx):

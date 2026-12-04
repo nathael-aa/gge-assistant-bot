@@ -125,9 +125,8 @@ class AdminSystem(commands.Cog):
         # Catégorie 6 : Code & Emojis
         embed.add_field(
             name="🛠️ Code & Emojis",
-            value="`!emojis_list` ➔ Liste tous les émojis utilisés dans le code.\n"
-            "`!check_emojis` ➔ Détecteur d'émojis fantômes dans le code.\n"
-            "`!check_bad_emojis` ➔ Détecteur de syntaxe d'émojis cassée.\n"
+            value="`!check_emojis` ➔ Compare `assets/emojis`, l'application et les émojis chargés, puis teste le rendu.\n"
+            "`!emojis_prune [confirm]` ➔ Supprime les émojis d'application sans image.\n"
             "`!export_app_emojis` ➔ Sauvegarde les émojis d'application dans `assets/emojis`.",
             inline=False,
         )

@@ -1059,7 +1059,7 @@ class ConfigurationCog(commands.Cog):
                 language.value,
                 "config_scan_init",
                 srv=serveur_upper,
-                defaut="\n\n{e_hourglass} *An initialization scan for {srv} has just been launched in the background. The radar will be available in 1-2 minutes.*",
+                defaut="\n\n{e_std_hourglass_not_done} *An initialization scan for {srv} has just been launched in the background. The radar will be available in 1-2 minutes.*",
             )
 
         embed = discord.Embed(title=titre, description=desc, color=discord.Color.blue())

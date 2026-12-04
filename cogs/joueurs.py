@@ -9,8 +9,8 @@ from discord import app_commands
 from discord.ext import commands
 
 import observability as obs
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     GgeTrackerLinkView,
     GuardedView,
     _get_api_timestamp,
@@ -40,22 +40,22 @@ class HistoriqueView(GuardedView):
         self.tracker_url = tracker_url
 
         self.btn_pseudo.label = t(langue, "prof_hist_btn_pseudos", defaut="Pseudos")
-        self.btn_pseudo.emoji = DICT_EMOJIS.get("e_listitem", "📝")
+        self.btn_pseudo.emoji = emo("e_listitem")
 
         self.btn_alliance.label = t(langue, "prof_hist_btn_alliances", defaut="Alliances")
-        self.btn_alliance.emoji = DICT_EMOJIS.get("e_alliance_icon", "🛡️")
+        self.btn_alliance.emoji = emo("e_alliance_icon")
 
         self.btn_position.label = t(langue, "prof_hist_btn_mouvements", defaut="Mouvements")
-        self.btn_position.emoji = DICT_EMOJIS.get("e_moove", DICT_EMOJIS.get("e_compass", "📍"))
+        self.btn_position.emoji = emo("e_moove")
 
-        self.btn_prev.emoji = DICT_EMOJIS.get("e_last", "⏮️")
-        self.btn_next.emoji = DICT_EMOJIS.get("e_next", "⏭️")
+        self.btn_prev.emoji = emo("e_last")
+        self.btn_next.emoji = emo("e_next")
 
         self.btn_tracker = (
             discord.ui.Button(
                 label="GGE-Tracker",
                 url=tracker_url,
-                emoji=DICT_EMOJIS.get("e_website", "🌐"),
+                emoji=emo("e_website"),
                 row=1,
             )
             if tracker_url
@@ -197,8 +197,8 @@ class JoueursCog(commands.Cog):
                 return float(api_current[key]) - float(api_previous[key])
             return 0
 
-        e_up = DICT_EMOJIS.get("e_std_chart_increasing", "📈")
-        e_down = DICT_EMOJIS.get("e_std_chart_decreasing", "📉")
+        e_up = emo("e_std_chart_increasing")
+        e_down = emo("e_std_chart_decreasing")
 
         def format_var(val):
             if val == 0:
@@ -367,9 +367,7 @@ class JoueursCog(commands.Cog):
                 try:
                     dt_peace = datetime.fromisoformat(peace.replace("Z", "+00:00"))
                     if dt_peace > discord.utils.utcnow():
-                        txt_colombe = (
-                            f"\n{DICT_EMOJIS.get('e_peace', '🕊️')} **Colombe** : <t:{int(dt_peace.timestamp())}:R>"
-                        )
+                        txt_colombe = f"\n{emo('e_peace')} **Colombe** : <t:{int(dt_peace.timestamp())}:R>"
                 except Exception:
                     pass
 
@@ -402,15 +400,15 @@ class JoueursCog(commands.Cog):
 
             outposts = data.get("outposts", [])
             type_emojis = {
-                1: DICT_EMOJIS.get("e_castle1", "{e_castle1}"),
-                3: DICT_EMOJIS.get("e_castle3", "{e_castle3}"),
-                4: DICT_EMOJIS.get("e_castle4", "{e_castle4}"),
-                10: DICT_EMOJIS.get("e_date", "{e_date}"),
-                12: DICT_EMOJIS.get("e_castle12", "{e_castle12}"),
-                22: DICT_EMOJIS.get("e_castle22", "{e_castle22}"),
-                23: DICT_EMOJIS.get("e_castle23", "{e_castle23}"),
-                24: DICT_EMOJIS.get("e_aquamarine_16", "{e_aquamarine_16}"),
-                26: DICT_EMOJIS.get("e_castle26", "{e_castle26}"),
+                1: emo("e_castle1"),
+                3: emo("e_castle3"),
+                4: emo("e_castle4"),
+                10: emo("e_date"),
+                12: emo("e_castle12"),
+                22: emo("e_castle22"),
+                23: emo("e_castle23"),
+                24: emo("e_aquamarineiles"),
+                26: emo("e_castle26"),
             }
             sort_priority = {1: 0, 4: 1, 12: 2, 3: 3, 22: 4, 23: 5, 24: 7, 26: 6}
 
@@ -543,7 +541,7 @@ class JoueursCog(commands.Cog):
                 )
                 v_coords = "\n".join(
                     [
-                        f"{DICT_EMOJIS.get('e_date', '📅')} VR ({v['world_label']}) ➔ `{v['coords_x']}:{v['coords_y']}`"
+                        f"{emo('e_date')} VR ({v['world_label']}) ➔ `{v['coords_x']}:{v['coords_y']}`"
                         for v in current_vassals[:5]
                     ]
                 )
@@ -605,11 +603,11 @@ class JoueursCog(commands.Cog):
         }
 
         world_emojis = {
-            0: DICT_EMOJIS.get("e_dungeon0", "{e_dungeon0}"),
-            1: DICT_EMOJIS.get("e_dungeon1", "{e_dungeon1}"),
-            2: DICT_EMOJIS.get("e_dungeon2", "{e_dungeon2}"),
-            3: DICT_EMOJIS.get("e_dungeon3", "{e_dungeon3}"),
-            4: DICT_EMOJIS.get("e_dungeon4", "{e_dungeon4}"),
+            0: emo("e_dungeon0"),
+            1: emo("e_dungeon1"),
+            2: emo("e_dungeon2"),
+            3: emo("e_dungeon3"),
+            4: emo("e_dungeon4"),
         }
 
         txt_unk_world = t(langue, "prof_world_unknown", defaut="Monde inconnu")
@@ -848,19 +846,19 @@ class JoueursCog(commands.Cog):
             {
                 "key": "pseudo",
                 "title": t(langue, "prof_hist_cat_pseudo", defaut="Historique des Pseudos"),
-                "emoji": DICT_EMOJIS.get("e_listitem", "📝"),
+                "emoji": emo("e_listitem"),
                 "json_key": "updates",
             },
             {
                 "key": "alliance",
                 "title": t(langue, "prof_hist_cat_alliance", defaut="Historique des Alliances"),
-                "emoji": DICT_EMOJIS.get("e_alliance_icon", "🛡️"),
+                "emoji": emo("e_alliance_icon"),
                 "json_key": "updates",
             },
             {
                 "key": "position",
                 "title": t(langue, "prof_hist_cat_position", defaut="Historique des Positions"),
-                "emoji": DICT_EMOJIS.get("e_moove", DICT_EMOJIS.get("e_compass", "📍")),
+                "emoji": emo("e_moove"),
                 "json_key": "movements",
             },
         ]
@@ -879,9 +877,9 @@ class JoueursCog(commands.Cog):
         lbl_date = t(langue, "guerre_lbl_date_data", defaut="⏱️ **Données datées de :**")
         str_date_header = f"{lbl_date} <t:{ts_act}:F> (<t:{ts_act}:R>)\n\n"
 
-        e_members_ic = DICT_EMOJIS.get("e_members", "👥")
-        e_alli_ic = DICT_EMOJIS.get("e_icon_alliance", "🛡️")
-        e_moove_ic = DICT_EMOJIS.get("e_moove", "🚚")
+        e_members_ic = emo("e_members")
+        e_alli_ic = emo("e_icon_alliance")
+        e_moove_ic = emo("e_moove")
 
         for cat in categories:
             lines = []

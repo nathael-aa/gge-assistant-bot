@@ -11,8 +11,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
+from emojis import emo
 from utils import (
-    DICT_EMOJIS,
     EVENT_MAPPING,
     SERVEURS_DIR,
     TRACKER_EVENTS,
@@ -45,21 +45,21 @@ class CalendarNavView(GuardedView):
 
         self.btn_main = discord.ui.Button(
             label=t(langue, "cal_btn_main", defaut="Résumé Complet"),
-            emoji=DICT_EMOJIS.get("e_book", "📖"),
+            emoji=emo("e_std_scroll"),
             custom_id="cal_main",
         )
         self.btn_main.callback = self.callback_main
 
         self.btn_future = discord.ui.Button(
             label=t(langue, "cal_btn_future", defaut="À venir (7j)"),
-            emoji=DICT_EMOJIS.get("e_clock", "⏰"),
+            emoji=emo("e_std_three_o_clock"),
             custom_id="cal_future",
         )
         self.btn_future.callback = self.callback_future
 
         self.btn_alliance = discord.ui.Button(
             label=t(langue, "cal_btn_alliance", defaut="Événements d'Alliances"),
-            emoji=DICT_EMOJIS.get("e_alliance_icon", "🛡️"),
+            emoji=emo("e_alliance_icon"),
             custom_id="cal_alliance",
         )
         self.btn_alliance.callback = self.callback_alliance

@@ -9,9 +9,9 @@ from discord import app_commands
 from discord.ext import commands
 
 import observability as obs
+from emojis import emo
 from utils import (
     BOT_VERSION,
-    DICT_EMOJIS,
     GuardedView,
     PaginationView,
     get_api_headers,
@@ -810,19 +810,19 @@ PROJECTS_LIST = [
                 "label_key": "btn_website",
                 "label_defaut": "Site Web",
                 "url": "https://gge-tracker.com/?utm_source=gge_assistant",
-                "emoji": DICT_EMOJIS.get("e_website", "🌐"),
+                "emoji": emo("e_website"),
             },
             {
                 "label_key": "btn_discord",
                 "label_defaut": "Discord",
                 "url": "https://discord.gg/eb6WSHQqYh",
-                "emoji": DICT_EMOJIS.get("e_discordlogo", "💬"),
+                "emoji": emo("e_discordlogo"),
             },
             {
                 "label_key": "btn_api",
                 "label_defaut": "API",
                 "url": "https://docs.gge-tracker.com/?utm_source=gge_assistant",
-                "emoji": DICT_EMOJIS.get("e_developer", "💻"),
+                "emoji": emo("e_developer"),
             },
         ],
     },
@@ -836,7 +836,7 @@ PROJECTS_LIST = [
                 "label_key": "btn_website",
                 "label_defaut": "Site Web",
                 "url": "https://danadum.github.io/empire-rankings/",
-                "emoji": DICT_EMOJIS.get("e_website", "🌐"),
+                "emoji": emo("e_website"),
             }
         ],
     },
@@ -850,7 +850,7 @@ PROJECTS_LIST = [
                 "label_key": "btn_website",
                 "label_defaut": "Site Web",
                 "url": "https://generalsforum.com/",
-                "emoji": DICT_EMOJIS.get("e_website", "🌐"),
+                "emoji": emo("e_website"),
             }
         ],
     },
@@ -913,15 +913,15 @@ class HelpSelect(discord.ui.Select):
             )
             embed.description = desc
         else:
-            e_staff = DICT_EMOJIS.get("e_staff", "🛡️")
-            e_working = DICT_EMOJIS.get("e_working", "🛠️")
-            e_server = DICT_EMOJIS.get("e_server", "🏢")
-            e_dm = DICT_EMOJIS.get("e_dm", "✉️")
+            e_staff = emo("e_staff")
+            e_working = emo("e_working")
+            e_server = emo("e_server")
+            e_dm = emo("e_dm")
 
             module_emojis = {
-                "storm": DICT_EMOJIS.get("e_aquamarine_brut", "<:aquamarine_brut:1533424307512807486>"),
-                "fortress": DICT_EMOJIS.get("e_fortresses", "<:fortresses:1512574700839239892>"),
-                "advanced_castle": DICT_EMOJIS.get("e_castles", "<:castles:1512574693859786822>"),
+                "storm": emo("e_storm"),
+                "fortress": emo("e_fort"),
+                "advanced_castle": emo("e_castle"),
             }
 
             legende = t(
@@ -1179,7 +1179,7 @@ class AideCog(commands.Cog):
                             f"{{e_war_realms}} **Etrangers** : {to_discord_ts(updates.get('war_realms'))}\n"
                             f"{{e_berimond}} **Bérimond** : {to_discord_ts(updates.get('berimond_kingdom'))}"
                         ),
-                    ).format(**DICT_EMOJIS)
+                    )
                     embed.add_field(
                         name=t(langue, "statut_api_events_title", defaut="⏱️ Dernière capture des données"),
                         value=events_txt,
@@ -1220,11 +1220,11 @@ class AideCog(commands.Cog):
         has_fortress = srv_data.get("fortress", False)
         has_adv_castle = srv_data.get("advanced_castle", False)
 
-        e_yes = DICT_EMOJIS.get("e_greencirclebullet", "🟢")
-        e_no = DICT_EMOJIS.get("e_tomatobulletpoint", "🔴")
-        e_storm = DICT_EMOJIS.get("e_aquamarine_brut", "💎")
-        e_fort = DICT_EMOJIS.get("e_fortresses", "🏰")
-        e_castle = DICT_EMOJIS.get("e_castles", "🏯")
+        e_yes = emo("e_greencirclebullet")
+        e_no = emo("e_tomatobulletpoint")
+        e_storm = emo("e_storm")
+        e_fort = emo("e_fort")
+        e_castle = emo("e_castle")
 
         modules_val = t(
             langue,
