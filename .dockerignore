@@ -4,7 +4,7 @@
 
 # Système NAS (« ? » car une ligne commençant par # est un commentaire)
 ?recycle/
-@eaDir/
+**/@eaDir/
 
 # Git & GitHub
 .git/
@@ -15,11 +15,10 @@
 # Caches Python & Linter
 .ruff_cache/
 .pytest_cache/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-*.tmp
+# **/ : sans lui, seul le dossier racine est exclu (pas cogs/__pycache__)
+**/__pycache__/
+**/*.py[cod]
+**/*.tmp
 
 # Environnement de dev local
 .venv/
@@ -33,9 +32,11 @@ CLAUDE.md
 .claude/
 .graphifyignore
 graphify-out/
+.mcp.json
 
 # Fichiers lourds
 data/
+data-local/
 logs/
 
 # Fichiers générés automatiquement par le bot

@@ -2,6 +2,8 @@
 # 🔐 SECRETS
 # ----------------------------------
 .env
+.env.*
+!.env.example
 
 # ----------------------------------
 # 🗄️ BASES DE DONNÉES LOCALES
@@ -22,7 +24,6 @@ production/
 *$py.class
 .DS_Store
 .vscode
-docker-compose.yaml
 docker-compose.local.yaml
 
 # ----------------------------------
@@ -45,3 +46,4 @@ CLAUDE.md
 .claude/
 .graphifyignore
 graphify-out/
+.mcp.json
