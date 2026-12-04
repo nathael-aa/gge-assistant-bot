@@ -143,12 +143,12 @@ class RadarSpyMixin:
                 dm_blocked=bloques,
             )
 
-    async def envoyer_alerte_serveur(self, guild_abonnes: dict, type_filtre: str, embeds_locales: dict):
+    async def envoyer_alerte_serveur(
+        self, guild_configs: dict, guild_abonnes: dict, type_filtre: str, embeds_locales: dict
+    ):
+        """guild_configs: the radar loop's copy, so an alert costs no extra read of surveillance.json."""
         if not guild_abonnes or getattr(self.bot, "maintenance_mode", False):
             return
-
-        data = await load_surveillance_async()
-        guild_configs = data.get("guild_configs", {})
 
         for guild_id_str, prefs in guild_abonnes.items():
             if not prefs.get(type_filtre, False):
@@ -202,6 +202,7 @@ class RadarSpyMixin:
             now_ts = maintenant.timestamp()
 
             data = await load_surveillance_async()
+            guild_configs = data.get("guild_configs", {})
             players = data.get("players", {})
             alliances_trackees = data.get("alliances", {})
 
@@ -354,7 +355,9 @@ class RadarSpyMixin:
                                         target_id=str(a_id),
                                         gge_server=serveur,
                                     )
-                                    await self.envoyer_alerte_serveur(guild_abonnes_alliance, "infos", embeds_locales)
+                                    await self.envoyer_alerte_serveur(
+                                        guild_configs, guild_abonnes_alliance, "infos", embeds_locales
+                                    )
                                     a_info["name"] = new_name
                                     changes_detected = True
 
@@ -430,7 +433,9 @@ class RadarSpyMixin:
                                         target_id=str(a_id),
                                         gge_server=serveur,
                                     )
-                                    await self.envoyer_alerte_serveur(guild_abonnes_alliance, "infos", embeds_locales)
+                                    await self.envoyer_alerte_serveur(
+                                        guild_configs, guild_abonnes_alliance, "infos", embeds_locales
+                                    )
 
                                 if entrees or sorties:
                                     embeds_locales = {}
@@ -493,7 +498,7 @@ class RadarSpyMixin:
                                         gge_server=serveur,
                                     )
                                     await self.envoyer_alerte_serveur(
-                                        guild_abonnes_alliance, "mouvements", embeds_locales
+                                        guild_configs, guild_abonnes_alliance, "mouvements", embeds_locales
                                     )
 
                                 if rangs_changes:
@@ -555,7 +560,9 @@ class RadarSpyMixin:
                                         target_id=str(a_id),
                                         gge_server=serveur,
                                     )
-                                    await self.envoyer_alerte_serveur(guild_abonnes_alliance, "rangs", embeds_locales)
+                                    await self.envoyer_alerte_serveur(
+                                        guild_configs, guild_abonnes_alliance, "rangs", embeds_locales
+                                    )
 
                                 if new_name != old_name or entrees or sorties or rangs_changes:
                                     a_info["members"] = new_members_dict
@@ -639,7 +646,9 @@ class RadarSpyMixin:
                                                 target_id=str(p_id),
                                                 gge_server=serveur,
                                             )
-                                            await self.envoyer_alerte_serveur(guild_abonnes, "pseudo", embeds_locales)
+                                            await self.envoyer_alerte_serveur(
+                                                guild_configs, guild_abonnes, "pseudo", embeds_locales
+                                            )
                                             info["name"], info["last_name"] = (
                                                 new_name,
                                                 maintenant.isoformat().replace("+00:00", "Z"),
@@ -698,7 +707,9 @@ class RadarSpyMixin:
                                                 target_id=str(p_id),
                                                 gge_server=serveur,
                                             )
-                                            await self.envoyer_alerte_serveur(guild_abonnes, "alliance", embeds_locales)
+                                            await self.envoyer_alerte_serveur(
+                                                guild_configs, guild_abonnes, "alliance", embeds_locales
+                                            )
                                             info["last_alliance_name"], info["last_alliance"] = (
                                                 new_alli,
                                                 maintenant.isoformat().replace("+00:00", "Z"),
@@ -750,7 +761,7 @@ class RadarSpyMixin:
                                                 gge_server=serveur,
                                             )
                                             await self.envoyer_alerte_serveur(
-                                                guild_abonnes, "puissance", embeds_locales
+                                                guild_configs, guild_abonnes, "puissance", embeds_locales
                                             )
                                             info["last_might"] = current_might
                                             changes_detected = True
@@ -886,7 +897,7 @@ class RadarSpyMixin:
                                                     gge_server=serveur,
                                                 )
                                                 await self.envoyer_alerte_serveur(
-                                                    guild_abonnes, "colombe", embeds_locales
+                                                    guild_configs, guild_abonnes, "colombe", embeds_locales
                                                 )
 
                                         if (new_peace != old_peace) or (was_protected != is_protected):
@@ -968,7 +979,9 @@ class RadarSpyMixin:
                                             target_id=str(p_id),
                                             gge_server=serveur,
                                         )
-                                        await self.envoyer_alerte_serveur(guild_abonnes, "position", embeds_locales)
+                                        await self.envoyer_alerte_serveur(
+                                            guild_configs, guild_abonnes, "position", embeds_locales
+                                        )
                                         info["last_pos"] = m["created_at"]
                                         changes_detected = True
                     finally:

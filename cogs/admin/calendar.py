@@ -1,13 +1,13 @@
 import hashlib
 import io
 import logging
-import re
 from datetime import datetime
 
 import discord
 from discord.ext import commands
 
-from utils import CONFIG_DIR, SERVEURS_DIR, async_json_dump, async_json_load, get_file_lock
+from emojis import emo
+from utils import EVENT_MAPPING, SERVEURS_DIR, async_json_dump, async_json_load, get_file_lock
 
 logger = logging.getLogger("GGE_Bot")
 
@@ -22,8 +22,6 @@ class AdminCalendar(commands.Cog):
             cog = self.bot.get_cog("CalendrierCog")
             if cog:
                 await cog.load_cache_from_file()
-                if hasattr(cog, "load_event_mapping"):
-                    cog.event_mapping = cog.load_event_mapping()
                 await ctx.send("♻️ *Le cache du calendrier a été mis à jour en mémoire.*")
             else:
                 await ctx.send(
@@ -35,32 +33,20 @@ class AdminCalendar(commands.Cog):
 
     @commands.command(name="cal_keys", hidden=True)
     async def cal_keys(self, ctx):
-        """[CACHÉE] Liste toutes les clés valides pour ajouter/modifier un événement."""
+        """[CACHÉE] Liste toutes les clés valides pour ajouter un événement."""
 
-        mapping_file = CONFIG_DIR / "event_mapping.json"
-
-        if not mapping_file.exists():
-            return await ctx.send("❌ Fichier `event_mapping.json` introuvable.")
-
-        try:
-            mapping = await async_json_load(mapping_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur lecture event_mapping.json : {e}")
-            return await ctx.send("❌ Erreur de lecture du fichier de mapping.")
+        lignes = []
+        # EVENT_MAPPING is what the calendar reads: the keys and default hours live in utils.py.
+        for key, data in EVENT_MAPPING.items():
+            emoji = emo(data["emoji"].strip("{}")) if data["emoji"].startswith("{") else data["emoji"]
+            lignes.append(f'{emoji} **{data["name_default"]}** ➔ `"{key}"`')
 
         embed = discord.Embed(
             title="🔑 Clés d'Événements GGE",
-            description="Voici la liste exacte des clés à utiliser pour les commandes `!cal_add` et `!cal_mapping`.\n⚠️ **N'oublie pas de mettre des guillemets `\" \"` s'il y a des espaces !**",
+            description="Voici la liste exacte des clés à utiliser pour la commande `!cal_add`.\n⚠️ **N'oublie pas de mettre des guillemets `\" \"` s'il y a des espaces !**\n\n"
+            + "\n".join(lignes),
             color=discord.Color.gold(),
         )
-
-        lignes = []
-        for key, data in mapping.items():
-            emoji = data.get("emoji", "📅")
-            nom = data.get("name_default", key.title())
-            lignes.append(f'{emoji} **{nom}** ➔ `"{key}"`')
-
-        embed.add_field(name="Clés valides", value="\n".join(lignes), inline=False)
         await ctx.send(embed=embed)
 
     @commands.command(name="cal_list", hidden=True)
@@ -103,16 +89,8 @@ class AdminCalendar(commands.Cog):
         except ValueError:
             return await ctx.send('❌ Format de date invalide. Utilise : `"JJ/MM/AAAA HH:MM"`')
 
-        mapping_file = CONFIG_DIR / "event_mapping.json"
-
-        try:
-            mapping = await async_json_load(mapping_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur lecture event_mapping.json dans cal_add : {e}")
-            return await ctx.send("❌ Erreur interne lors de la lecture du mapping.")
-
-        if event_key.lower() not in mapping:
-            cles = ", ".join(f"`{k}`" for k in mapping.keys())
+        if event_key.lower() not in EVENT_MAPPING:
+            cles = ", ".join(f"`{k}`" for k in EVENT_MAPPING)
             return await ctx.send(f"❌ La clé `{event_key}` n'existe pas. Clés valides : {cles}")
 
         cal_file = SERVEURS_DIR / "calendrier.json"
@@ -218,39 +196,6 @@ class AdminCalendar(commands.Cog):
         await ctx.send(
             f"🗑️ Événement `{event_id}` supprimé et ajouté à la **liste noire** (il sera ignoré par les futurs scans)."
         )
-        await self._reload_calendar_cache(ctx)
-
-    @commands.command(name="cal_mapping", hidden=True)
-    async def cal_mapping(self, ctx, event_key: str, cible: str, heure: str):
-        """[CACHÉE] Modifie l'heure par défaut. Ex: !cal_mapping "berimond" start "10:30" """
-
-        if cible.lower() not in ["start", "end"]:
-            return await ctx.send("❌ La cible doit être `start` ou `end`.")
-
-        if not re.match(r"^\d{2}:\d{2}$", heure):
-            return await ctx.send("❌ L'heure doit être au format `HH:MM` (ex: 11:00).")
-
-        mapping_file = CONFIG_DIR / "event_mapping.json"
-
-        try:
-            mapping = await async_json_load(mapping_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur lecture event_mapping.json dans cal_mapping : {e}")
-            return await ctx.send("❌ Erreur de lecture du fichier de mapping.")
-
-        if event_key.lower() not in mapping:
-            cles = ", ".join(f"`{k}`" for k in mapping.keys())
-            return await ctx.send(f"❌ La clé `{event_key}` n'existe pas. Clés valides : {cles}")
-
-        mapping[event_key.lower()][cible.lower()] = heure
-
-        try:
-            await async_json_dump(mapping_file, mapping, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"❌ [AdminCalendar] Erreur écriture event_mapping.json dans cal_mapping : {e}")
-            return await ctx.send("❌ Erreur lors de la sauvegarde du mapping.")
-
-        await ctx.send(f"⚙️ Mapping de `{event_key}` mis à jour : **{cible.lower()}** ➔ `{heure}`.")
         await self._reload_calendar_cache(ctx)
 
 

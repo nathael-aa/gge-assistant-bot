@@ -27,6 +27,12 @@ HUB_CONFIG_FILE = SERVEURS_DIR / "hub_community.json"
 MAX_ARTICLE_AGE_DAYS = 14
 
 
+def is_retitled(article_id: str, posted_news: list) -> bool:
+    """A pinned page GGS re-titled: the same page ("<url hash>:<title hash>") was already seen under another title."""
+    page, sep, _ = article_id.partition(":")
+    return bool(sep) and any(p.startswith(page + ":") and p != article_id for p in posted_news)
+
+
 async def load_hub_config():
     data = await load_json_async(HUB_CONFIG_FILE, {}, "load_hub_config")
     data.setdefault("guilds", {})
@@ -712,6 +718,11 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                             article_type = "alerts" if is_alert else "news"
 
                             article_id = hashlib.md5(url_article.encode()).hexdigest()
+                            # GGS reuses some pinned pages (e.g. /2026/04/27/upcoming-update/) and only edits the
+                            # title: for an undated post with an old URL date, the title is part of its identity.
+                            if not date_str and date_obj < datetime.now() - timedelta(days=MAX_ARTICLE_AGE_DAYS):
+                                article_id += ":" + hashlib.md5(title.encode()).hexdigest()[:8]
+                                discord_date = ""
 
                             articles.append(
                                 {
@@ -923,7 +934,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 # Filtre anti-archéologie : tout article vieux de plus de 14 jours qui remonte en page 1
                 # est silencieusement enregistré dans posted_news sans être envoyé aux serveurs.
                 for art in articles_non_vus:
-                    if art["date_obj"] < date_limite_recente:
+                    if art["date_obj"] < date_limite_recente and not is_retitled(art["id"], posted_news):
                         logger.info(
                             f"⏭️ [Hub] Article ancien ignoré et mémorisé ({art['title']} - {art['date_obj'].strftime('%Y-%m-%d')})."
                         )

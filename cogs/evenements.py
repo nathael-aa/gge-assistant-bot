@@ -149,9 +149,7 @@ class EvenementsCog(commands.Cog):
         self, interaction: discord.Interaction, event_name: str, player: str, mode: app_commands.Choice[str]
     ):
         try:
-            await interaction.followup.defer(
-                thinking=True
-            ) if interaction.response.is_done() else await interaction.response.defer(thinking=True)
+            await interaction.response.defer(thinking=True)
         except Exception:
             pass
 
@@ -296,7 +294,7 @@ class EvenementsCog(commands.Cog):
             for i, s in enumerate(reversed(recent_sessions)):
                 max_score = max(s, key=lambda x: x[1])[1]
                 scores.append(max_score)
-                start_d = s[0][0].strftime("%d/%m/%Y")
+                start_d = s[0][0].astimezone().strftime("%d/%m/%Y")
                 lignes_details.append(
                     t(
                         langue,
@@ -315,8 +313,9 @@ class EvenementsCog(commands.Cog):
             mediane = (sorted_scores[n // 2 - 1] + sorted_scores[n // 2]) // 2 if n % 2 == 0 else sorted_scores[n // 2]
             pire_score, meilleur_score = sorted_scores[0], sorted_scores[-1]
 
-            start_date_global = recent_sessions[0][0][0].strftime("%d/%m/%Y")
-            end_date_global = recent_sessions[-1][-1][0].strftime("%d/%m/%Y")
+            # API dates are UTC: show them in the bot's time zone (Europe/Paris) like the rest of the bot.
+            start_date_global = recent_sessions[0][0][0].astimezone().strftime("%d/%m/%Y")
+            end_date_global = recent_sessions[-1][-1][0].astimezone().strftime("%d/%m/%Y")
 
             stats_txt = t(
                 langue,
@@ -480,9 +479,7 @@ class EvenementsCog(commands.Cog):
         self, interaction: discord.Interaction, event_name: str, alliance_name: str, display_mode: str = "list"
     ):
         try:
-            await interaction.followup.defer(
-                thinking=True
-            ) if interaction.response.is_done() else await interaction.response.defer(thinking=True)
+            await interaction.response.defer(thinking=True)
         except Exception:
             pass
 

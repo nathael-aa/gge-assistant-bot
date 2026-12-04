@@ -16,11 +16,35 @@ from utils import (
 logger = logging.getLogger("GGE_Bot")
 
 
-class RadarSettingsView(GuardedView):
+class _ExpiringSettingsView(GuardedView):
+    """Ephemeral settings message whose buttons are greyed out when it expires."""
+
+    def __init__(self):
+        # Under the 15-min interaction token lifetime: an ephemeral message can only be edited with a live token.
+        super().__init__(timeout=840)
+        self.last_interaction = None  # the command's interaction, then each accepted click
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        allowed = await super().interaction_check(interaction)
+        if allowed:
+            self.last_interaction = interaction
+        return allowed
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.last_interaction:
+            try:
+                await self.last_interaction.edit_original_response(view=self)
+            except discord.HTTPException:
+                pass
+
+
+class RadarSettingsView(_ExpiringSettingsView):
     def __init__(
         self, p_id: str, entity_id: str, entity_type: str, player_name: str, initial_prefs: dict, langue: str = "fr"
     ):
-        super().__init__(timeout=900)
+        super().__init__()
         self.p_id = p_id
         self.entity_id = str(entity_id)
         self.entity_type = entity_type
@@ -66,10 +90,6 @@ class RadarSettingsView(GuardedView):
         self.btn_colombe.style = (
             discord.ButtonStyle.success if self.prefs.get("colombe") else discord.ButtonStyle.danger
         )
-
-    async def on_timeout(self):
-        for child in self.children:
-            child.disabled = True
 
     @discord.ui.button(custom_id="pref_pseudo", row=0)
     async def btn_pseudo(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -131,17 +151,18 @@ class RadarSettingsView(GuardedView):
             defaut=f"{e_check} **Préférences enregistrées !** {target} est actif.",
         )
         tracker_url = build_ggetracker_url(f"/player/{radar_target_id(self.p_id)}", campaign="radar_setup_player")
+        self.stop()  # Closed: the timeout must not put the radar buttons back over the link button.
         try:
             await interaction.response.edit_message(content=msg, view=GgeTrackerLinkView(tracker_url))
         except Exception:
             pass
 
 
-class RadarAllianceSettingsView(GuardedView):
+class RadarAllianceSettingsView(_ExpiringSettingsView):
     def __init__(
         self, a_id: str, entity_id: str, entity_type: str, alliance_name: str, initial_prefs: dict, langue: str = "fr"
     ):
-        super().__init__(timeout=900)
+        super().__init__()
         self.a_id = a_id
         self.entity_id = str(entity_id)
         self.entity_type = entity_type
@@ -179,10 +200,6 @@ class RadarAllianceSettingsView(GuardedView):
         )
         self.btn_rangs.style = discord.ButtonStyle.success if self.prefs.get("rangs") else discord.ButtonStyle.danger
         self.btn_infos.style = discord.ButtonStyle.success if self.prefs.get("infos") else discord.ButtonStyle.danger
-
-    async def on_timeout(self):
-        for child in self.children:
-            child.disabled = True
 
     @discord.ui.button(custom_id="pref_alli_mouv", row=0)
     async def btn_mouvements(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -226,6 +243,7 @@ class RadarAllianceSettingsView(GuardedView):
             defaut=f"{e_check} **Préférences enregistrées !** {target} est actif.",
         )
         tracker_url = build_ggetracker_url(f"/alliance/{radar_target_id(self.a_id)}", campaign="radar_setup_alliance")
+        self.stop()  # Closed: the timeout must not put the radar buttons back over the link button.
         try:
             await interaction.response.edit_message(content=msg, view=GgeTrackerLinkView(tracker_url))
         except Exception:

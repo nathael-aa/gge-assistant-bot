@@ -927,9 +927,7 @@ class IlesOrageusesCog(commands.Cog):
     )
     async def storm_player(self, interaction: discord.Interaction, player: str, mode: app_commands.Choice[str]):
         try:
-            await interaction.followup.defer(
-                thinking=True
-            ) if interaction.response.is_done() else await interaction.response.defer(thinking=True)
+            await interaction.response.defer(thinking=True)
         except Exception:
             pass
 

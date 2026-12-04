@@ -97,8 +97,7 @@ class AdminSystem(commands.Cog):
             "`!cal_list` ➔ Liste les événements actifs avec leurs IDs.\n"
             "`!cal_add [clé] [début] [fin]` ➔ Ajoute un événement manuel.\n"
             "`!cal_edit [id] [début] [fin]` ➔ Modifie les dates d'un événement.\n"
-            "`!cal_del [id]` ➔ Supprime un événement du cache.\n"
-            "`!cal_mapping [clé] [start/end] [HH:MM]` ➔ Modifie l'horaire par défaut.",
+            "`!cal_del [id]` ➔ Supprime un événement du cache.",
             inline=False,
         )
 

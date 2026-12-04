@@ -241,6 +241,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 p_key, guild_id, "guild", player, data["players"][p_key]["guild_abonnes"][guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
+            view.last_interaction = interaction
             await interaction.followup.send(embed=embed, view=view)
         else:
             msg_already = t(
@@ -383,6 +384,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 a_key, guild_id, "guild", a_name_real, data["alliances"][a_key]["guild_abonnes"][guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
+            view.last_interaction = interaction
             await interaction.followup.send(embed=embed, view=view)
         else:
             msg_already = t(
@@ -669,6 +671,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         )
         view = RadarSettingsView(p_key, user_id, "user", player, data["players"][p_key]["abonnes"][user_id], langue)
         await setup_embed_footer(embed, interaction, langue)
+        view.last_interaction = interaction
         await interaction.followup.send(embed=embed, view=view)
         await prompt_vote_if_lucky(interaction, probability_percent=20, langue=langue)
 
@@ -813,6 +816,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             a_key, user_id, "user", a_name_real, data["alliances"][a_key]["abonnes"][user_id], langue
         )
         await setup_embed_footer(embed, interaction, langue)
+        view.last_interaction = interaction
         await interaction.followup.send(embed=embed, view=view)
         await prompt_vote_if_lucky(interaction, probability_percent=20, langue=langue)
 

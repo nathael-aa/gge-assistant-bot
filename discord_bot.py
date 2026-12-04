@@ -467,7 +467,8 @@ class GGEAssistantBot(commands.Bot):
             path_fort = JOUEURS_DIR / "forteresses_sessions.json"
             path_users = CONFIG_DIR / "users.json"
 
-            if path_fort.exists():
+            # In maintenance the fortress radar is paused: "your radar resumed" would be false.
+            if path_fort.exists() and not self.maintenance_mode:
                 sessions = (await load_dungeons_async()).get("sessions", {})
 
                 if sessions:
@@ -496,6 +497,7 @@ class GGEAssistantBot(commands.Bot):
                             await user.send(embed=embed)
                         except Exception:
                             pass
+                        await asyncio.sleep(1)  # One DM per second: a burst to every session risks a 429.
 
         except Exception as e:
             logger.error(f"❌ [Bot] Erreur lors de l'envoi du préavis au démarrage : {e}")
