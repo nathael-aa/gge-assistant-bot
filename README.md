@@ -104,9 +104,11 @@
 │   ├── recorders.py
 │   └── runtime.py
 ├── scripts
+│   ├── check_emojis.py
 │   └── check_locales.py
 ├── tests
 │   ├── test_catalog_diff.py
+│   ├── test_emojis_sync.py
 │   ├── test_guild_config.py
 │   ├── test_radar_keys.py
 │   ├── test_registry_sync.py
@@ -124,7 +126,7 @@
 ├── ruff.toml
 └── utils.py
 
-14 directories, 57 files
+14 directories, 59 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
