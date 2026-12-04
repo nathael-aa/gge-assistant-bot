@@ -14,6 +14,7 @@ import discord
 from discord import app_commands
 
 import observability as obs
+from emojis import DICT_EMOJIS, emo
 
 logger = logging.getLogger("GGE_Bot")
 BOT_VERSION = "GGE Assistant • Version 1.4.5"
@@ -209,13 +210,6 @@ async def get_api_headers(interaction: discord.Interaction = None, custom_server
 
 SUPPORTED_LANGS: tuple[str, ...] = ("en", "fr", "de", "cs")
 
-try:
-    from emojis import DICT_EMOJIS
-except ImportError as e:
-    logger.error(f"❌ [Utils] Impossible de charger les émojis suivants : {e}")
-    obs.record_error(source="utils", scope="import_emojis", exception=e, cog="utils")
-    DICT_EMOJIS = {}
-
 
 def charger_langues():
     cache_mngr.translations.clear()
@@ -326,12 +320,12 @@ class PaginationView(GuardedView):
         self.message = None
 
         self.btn_prev = discord.ui.Button(
-            emoji=DICT_EMOJIS.get("e_last", "⏮️"), style=discord.ButtonStyle.secondary, custom_id="page_prev"
+            emoji=emo("e_lastpage"), style=discord.ButtonStyle.secondary, custom_id="page_prev"
         )
         self.btn_prev.callback = self.cb_prev
 
         self.btn_next = discord.ui.Button(
-            emoji=DICT_EMOJIS.get("e_next", "⏭️"), style=discord.ButtonStyle.secondary, custom_id="page_next"
+            emoji=emo("e_nextpage"), style=discord.ButtonStyle.secondary, custom_id="page_next"
         )
         self.btn_next.callback = self.cb_next
 
@@ -378,7 +372,7 @@ class RefreshOnlyView(GuardedView):
 
         self.refresh_btn = discord.ui.Button(
             style=discord.ButtonStyle.primary,
-            emoji=DICT_EMOJIS.get("e_refresh", "🔄"),
+            emoji=emo("e_refresh"),
             label=t(langue, "btn_refresh", defaut="Refresh"),
         )
         self.refresh_btn.callback = self.cb_refresh
@@ -432,7 +426,7 @@ def add_ggetracker_button(view: discord.ui.View, url: str, label: str = "GGE-Tra
         discord.ui.Button(
             label=label,
             url=url,
-            emoji=DICT_EMOJIS.get("e_website", "🌐"),
+            emoji=emo("e_website"),
         )
     )
     return view
@@ -492,10 +486,10 @@ async def prompt_vote_if_lucky(interaction: discord.Interaction, probability_per
 
     view = discord.ui.View()
 
-    btn_vote = discord.ui.Button(label=btn_vote_lbl, url=vote_url, emoji=DICT_EMOJIS.get("e_std_star", "✨"))
+    btn_vote = discord.ui.Button(label=btn_vote_lbl, url=vote_url, emoji=emo("e_sparkles"))
     view.add_item(btn_vote)
 
-    btn_review = discord.ui.Button(label=btn_review_lbl, url=review_url, emoji=DICT_EMOJIS.get("e_main", "⭐"))
+    btn_review = discord.ui.Button(label=btn_review_lbl, url=review_url, emoji=emo("e_main"))
     view.add_item(btn_review)
 
     embed = discord.Embed(title=titre_txt, description=desc_txt, color=discord.Color.random())
@@ -914,7 +908,7 @@ async def generer_rapport_alliance_embed(
         medal = "🥇" if j == 0 else "🥈" if j == 1 else "🥉" if j == 2 else f"**{j + 1}.**"
         lignes_classement.append(f"{medal} **{name}** ➔ **{format_num(score)} pts**")
     for name in zero_players:
-        lignes_classement.append(f"{DICT_EMOJIS.get('e_movements', '🚶‍♂️')} **{name}** ➔ **0 pts**")
+        lignes_classement.append(f"{emo('e_movements')} **{name}** ➔ **0 pts**")
 
     stats_text = t(
         langue,
@@ -927,7 +921,7 @@ async def generer_rapport_alliance_embed(
     )
 
     embed = discord.Embed(
-        title=f"{DICT_EMOJIS.get('e_alliance_icon', '🛡️')} {alliance_name} | {event_name}",
+        title=f"{emo('e_alliance_icon')} {alliance_name} | {event_name}",
         color=clr_alliance,
         timestamp=discord.utils.utcnow(),
     )

@@ -45,14 +45,14 @@ class CalendarNavView(GuardedView):
 
         self.btn_main = discord.ui.Button(
             label=t(langue, "cal_btn_main", defaut="Résumé Complet"),
-            emoji=emo("e_std_scroll"),
+            emoji=emo("e_book"),
             custom_id="cal_main",
         )
         self.btn_main.callback = self.callback_main
 
         self.btn_future = discord.ui.Button(
             label=t(langue, "cal_btn_future", defaut="À venir (7j)"),
-            emoji=emo("e_std_three_o_clock"),
+            emoji=emo("e_clock"),
             custom_id="cal_future",
         )
         self.btn_future.callback = self.callback_future

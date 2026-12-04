@@ -542,7 +542,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
 
         last_scan_str = await self.fetch_meta_scan(session, headers)
         lbl_last_scan = t(langue, "fort_lbl_last_scan", defaut="Dernier scan API :")
-        txt_last_scan = f"\n*{emo('e_std_satellite_antenna')} {lbl_last_scan} {last_scan_str}*"
+        txt_last_scan = f"\n*{emo('e_status')} {lbl_last_scan} {last_scan_str}*"
 
         if cibles_dispo:
             cibles_dispo.sort(key=lambda c: c["dist"] if c["dist"] != -1.0 else 99999)

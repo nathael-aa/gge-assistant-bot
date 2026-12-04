@@ -147,7 +147,7 @@ class LiveRankingView(GuardedView):
         self.clear_items()
 
         self.btn_prev = discord.ui.Button(
-            emoji=emo("e_last"),
+            emoji=emo("e_lastpage"),
             style=discord.ButtonStyle.primary,
             row=0,
             custom_id="rank_btn_prev",
@@ -164,7 +164,7 @@ class LiveRankingView(GuardedView):
         self.btn_refresh.callback = self.on_refresh
 
         self.btn_next = discord.ui.Button(
-            emoji=emo("e_next"),
+            emoji=emo("e_nextpage"),
             style=discord.ButtonStyle.primary,
             row=0,
             custom_id="rank_btn_next",
@@ -586,13 +586,13 @@ class ClassementCog(commands.Cog):
             rank = 21
 
         if rank == 21:
-            return emo("e_title_5"), emo("e_level_title_3")
+            return emo("e_title_5"), emo("e_title_level_3")
 
         tier = (rank - 1) // 4
         sub_level = (rank - 1) % 4
 
         titles = [emo("e_title_0"), emo("e_title_1"), emo("e_title_2"), emo("e_title_3"), emo("e_title_4")]
-        levels = ["", emo("e_level_title_1"), emo("e_level_title_2"), emo("e_level_title_3")]
+        levels = ["", emo("e_title_level_1"), emo("e_title_level_2"), emo("e_title_level_3")]
 
         return titles[tier], levels[sub_level]
 
@@ -987,7 +987,7 @@ class ClassementCog(commands.Cog):
             STAT_MAP = {
                 "achievements": {
                     "name": t(langue, "cal_stat_achievements", defaut="Points de Succès"),
-                    "emoji": emo("e_std_trophy"),
+                    "emoji": emo("e_season"),
                     "color": discord.Color(0xF1C40F),
                 },
                 "plunder": {
@@ -1325,32 +1325,32 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "flora": {
                     "name": t(langue, "cal_ev_flora", defaut="Piège de la Flore Fatale"),
-                    "emoji": emo("e_FloraToken"),
+                    "emoji": emo("e_floratoken"),
                     "color": discord.Color(0x81C24A),
                 },
                 "snowglobe": {
                     "name": t(langue, "cal_ev_snowglobe", defaut="La Boule à Neige Enchantée"),
-                    "emoji": emo("e_FrozenCarrot"),
+                    "emoji": emo("e_frozencarrot"),
                     "color": discord.Color(0xA5F3FC),
                 },
                 "hollowmoon": {
                     "name": t(langue, "cal_ev_hollowmoon", defaut="Invocation de Lune"),
-                    "emoji": emo("e_Moonegg"),
+                    "emoji": emo("e_moonegg"),
                     "color": discord.Color(0xFF8D00),
                 },
                 "sandfortune": {
                     "name": t(langue, "cal_ev_sandfortune", defaut="Sables de Fortune"),
-                    "emoji": emo("e_Orange"),
+                    "emoji": emo("e_orange"),
                     "color": discord.Color(0xFCD34D),
                 },
                 "banquet": {
                     "name": t(langue, "cal_ev_banquet", defaut="Banquet du Roi"),
-                    "emoji": emo("e_Cake"),
+                    "emoji": emo("e_cake"),
                     "color": discord.Color(0xF59E0B),
                 },
                 "midnight": {
                     "name": t(langue, "cal_ev_midnight", defaut="Marché de Minuit"),
-                    "emoji": emo("e_Midnight_key"),
+                    "emoji": emo("e_midnight_key"),
                     "color": discord.Color(0x4F46E5),
                 },
             }
@@ -1476,7 +1476,7 @@ class ClassementCog(commands.Cog):
                 },
                 "horizon": {
                     "name": t(langue, "cal_ev_horizon", defaut="Au-delà de l'Horizon"),
-                    "emoji": emo("e_std_world_map"),
+                    "emoji": emo("e_words"),
                     "color": discord.Color(0x3B8EA5),
                 },
             }
@@ -1595,7 +1595,7 @@ class ClassementCog(commands.Cog):
             EVENT_MAP = {
                 "season": {
                     "name": t(langue, "cal_ev_season", defaut="Saison / Festival"),
-                    "emoji": emo("e_std_trophy"),
+                    "emoji": emo("e_season"),
                     "color": discord.Color(0xC084FC),
                 },
                 "league": {
@@ -1986,12 +1986,12 @@ class ClassementCog(commands.Cog):
                 },
                 "alliance_league": {
                     "name": t(langue, "cal_ev_league", defaut="Ligue du Royaume"),
-                    "emoji": emo("e_std_trophy"),
+                    "emoji": emo("e_season"),
                     "color": discord.Color(0x008B45),
                 },
                 "alliance_horizon": {
                     "name": t(langue, "cal_ev_horizon", defaut="Au-delà de l'Horizon"),
-                    "emoji": emo("e_std_world_map"),
+                    "emoji": emo("e_words"),
                     "color": discord.Color(0x3B8EA5),
                 },
             }

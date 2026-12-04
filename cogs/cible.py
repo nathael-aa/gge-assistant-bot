@@ -221,8 +221,8 @@ class TargetWizard(GuardedView):
         self.clear_items()
         embed = discord.Embed(color=discord.Color.blue())
 
-        e_next = emo("e_next")
-        e_last = emo("e_last")
+        e_next = emo("e_nextpage")
+        e_last = emo("e_lastpage")
         e_check = emo("e_check")
         e_nocheck = emo("e_nocheck")
         e_refresh = emo("e_refresh")
@@ -230,7 +230,7 @@ class TargetWizard(GuardedView):
         e_dove = emo("e_std_dove")
         e_alli = emo("e_alliance")
         e_green = emo("e_std_green_circle")
-        e_sleep = emo("e_std_sleeping_face")
+        e_sleep = emo("e_sleepy")
         e_prohib = emo("e_std_prohibited")
         e_ignore = "♾️"
 
@@ -548,10 +548,10 @@ class CiblePaginationView(GuardedView):
         self.message = None
 
         self.btn_prev.label = t(langue, "target_btn_prev", defaut="Previous Page")
-        self.btn_prev.emoji = emo("e_last")
+        self.btn_prev.emoji = emo("e_lastpage")
 
         self.btn_next.label = t(langue, "target_btn_next", defaut="Next Page")
-        self.btn_next.emoji = emo("e_next")
+        self.btn_next.emoji = emo("e_nextpage")
 
         self.btn_rerun.label = t(langue, "target_btn_rerun", defaut="Rerun scan")
         self.btn_rerun.emoji = emo("e_refresh")

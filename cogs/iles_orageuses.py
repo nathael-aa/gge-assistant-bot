@@ -67,11 +67,11 @@ FORT_LEVELS_MAPPING = {
     10: {"lvl": 40, "desc": "40"},
     11: {"lvl": 50, "desc": "50"},
     7: {"lvl": 60, "desc": "60"},
-    12: {"lvl": 60, "desc": f"60 {emo('e_std_shield')}"},
+    12: {"lvl": 60, "desc": f"60 {emo('e_shield')}"},
     8: {"lvl": 70, "desc": "70"},
-    13: {"lvl": 70, "desc": f"70 {emo('e_std_shield')}"},
+    13: {"lvl": 70, "desc": f"70 {emo('e_shield')}"},
     9: {"lvl": 80, "desc": "80"},
-    14: {"lvl": 80, "desc": f"80 {emo('e_std_shield')}"},
+    14: {"lvl": 80, "desc": f"80 {emo('e_shield')}"},
 }
 
 ISLE_RESOURCE_MAPPING = {
@@ -128,8 +128,8 @@ class LocalPaginationView(GuardedView):
         self.embeds = embeds
         self.current_page = 0
         self.message = None
-        self.btn_prev.emoji = emo("e_last")
-        self.btn_next.emoji = emo("e_next")
+        self.btn_prev.emoji = emo("e_lastpage")
+        self.btn_next.emoji = emo("e_nextpage")
         self.update_buttons()
 
     async def on_timeout(self):
@@ -559,7 +559,7 @@ class IlesOrageusesCog(commands.Cog):
             items_par_page = 15
             total_pages = (len(forts_filtres) - 1) // items_par_page + 1
             titre_base = t(langue, "cmd_storm_forts_title", defaut="{e_aquamarineforts} Available Storm Forts")
-            last_update = f"\n*{emo('e_time')} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
+            last_update = f"\n*{emo('e_waitingids')} {t(langue, 'storm_last_refreshed', defaut='Last refreshed:')} <t:{int(datetime.now().timestamp())}:T>*"
             lbl_att_left = t(langue, "storm_att_left", defaut="att. left")
 
             for i in range(0, len(forts_filtres), items_par_page):
@@ -579,7 +579,7 @@ class IlesOrageusesCog(commands.Cog):
                     if availability in [2, 3]:
                         try:
                             dt = datetime.fromisoformat(fort.get("available_at", "").replace("Z", "+00:00"))
-                            time_str = f" | {emo('e_time')} <t:{int(dt.timestamp())}:R>"
+                            time_str = f" | {emo('e_waitingids')} <t:{int(dt.timestamp())}:R>"
                         except Exception:
                             pass
                     lignes_description.append(
@@ -723,7 +723,7 @@ class IlesOrageusesCog(commands.Cog):
                     if etat == 0:
                         ligne = f"{emo('e_greencirclebullet')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | *{lbl_free}*"
                     elif etat == 1:
-                        ligne = f"{emo('e_std_red_circle')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {emo('e_std_shield')} {isle.get('occupier_name') or lbl_unknown_player} (*{isle.get('occupier_alliance_name') or lbl_none_alliance}*)"
+                        ligne = f"{emo('e_std_red_circle')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {emo('e_shield')} {isle.get('occupier_name') or lbl_unknown_player} (*{isle.get('occupier_alliance_name') or lbl_none_alliance}*)"
                     elif etat == 2:
                         try:
                             ts = int(
@@ -732,7 +732,7 @@ class IlesOrageusesCog(commands.Cog):
                             time_str = f"<t:{ts}:R>"
                         except Exception:
                             time_str = t(langue, "storm_isle_soon", defaut="Soon")
-                        ligne = f"{emo('e_time')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {lbl_respawns} {time_str}"
+                        ligne = f"{emo('e_waitingids')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {lbl_respawns} {time_str}"
                     else:
                         ligne = f"{emo('e_information')} **{res_nom}** | {emo('e_compass')} `({x}:{y})` | {lbl_unknown_state}"
                     lignes_description.append(ligne)

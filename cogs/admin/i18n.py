@@ -160,7 +160,7 @@ class AdminI18n(commands.Cog):
         await ctx.send(f"⚠️ {summary}\n" + "\n".join(lines) if lines else f"✅ {summary} Tout correspond.")
 
         # Same custom emoji in every embed field: shows on screen which fields render it (from_dict on purpose).
-        sample = emo("e_fort")
+        sample = emo("e_fortresses")
         await ctx.send(
             embed=discord.Embed.from_dict(
                 {

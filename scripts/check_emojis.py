@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLACEHOLDER_RE = re.compile(r"\{(e_\w+)\}")
 CUSTOM_RE = re.compile(r"<a?:\w+:\d+>")
-NAME_RE = re.compile(r"^\w{2,32}$", re.ASCII)
+NAME_RE = re.compile(r"^[a-z0-9_]{2,32}$")  # lowercase, so the key e_<name> is unique
 MAX_BYTES = 256 * 1024  # Discord: max size of an (animated) emoji
 MAX_APP_EMOJIS = 2000  # Discord: max application emojis per app
 EXTENSIONS = (".png", ".gif", ".webp")  # same list as emojis.local_emoji_files
@@ -69,7 +69,8 @@ def main() -> int:
     folder = sorted((ROOT / "assets" / "emojis").iterdir())
     assets = [p for p in folder if p.suffix.lower() in EXTENSIONS]
     stems = {p.stem.lower() for p in assets}
-    known = unicode_keys | set(tables["EMOJI_ALIASES"]) | {f"e_{p.stem}" for p in assets} | {f"e_{s}" for s in stems}
+    aliases = tables["EMOJI_ALIASES"]
+    known = unicode_keys | set(aliases) | {f"e_{s}" for s in stems}
     errors: list[str] = [
         f"assets/emojis/{p.name}: never uploaded, use {'/'.join(EXTENSIONS)}" for p in folder if p not in assets
     ]
@@ -79,7 +80,7 @@ def main() -> int:
     seen: dict[str, str] = {}
     for p in assets:
         if not NAME_RE.match(p.stem):
-            errors.append(f"assets/emojis/{p.name}: name must be 2-32 chars of A-Z, a-z, 0-9 or _")
+            errors.append(f"assets/emojis/{p.name}: name must be 2-32 chars of a-z, 0-9 or _")
         data = p.read_bytes()
         if (kind := image_type(data)) != p.suffix.lower():
             errors.append(f"assets/emojis/{p.name}: the file content is {kind}, rename or convert it")
@@ -89,7 +90,7 @@ def main() -> int:
         if digest in seen:
             errors.append(f"assets/emojis/{p.name}: same image as {seen[digest]}, keep only one")
         seen.setdefault(digest, p.name)
-    for key, target in tables["EMOJI_ALIASES"].items():
+    for key, target in aliases.items():
         if target.lower() not in stems:
             errors.append(f"emojis.py EMOJI_ALIASES[{key!r}]: no assets/emojis/{target}.png")
 
@@ -116,6 +117,8 @@ def main() -> int:
         return found
 
     used: list[tuple[str, str]] = []
+    refs: set[str] = set()  # every key the code or en.json names, to find unused images and keys
+    prefixes: set[str] = set()  # emo(f"e_division{n}")
     # shortcut: any e_xxx= keyword anywhere counts as provided; check per call if false negatives show up.
     kwargs: set[str] = set()
     for path in [
@@ -142,6 +145,9 @@ def main() -> int:
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 placeholders = PLACEHOLDER_RE.findall(node.value)
+                if rel != "emojis.py":
+                    refs.update(placeholders)
+                    refs.update(re.findall(r"^e_\w+$", node.value))
                 used += [(f"{rel}:{node.lineno}", k) for k in placeholders]
                 if placeholders and id(node) not in resolved:
                     errors.append(
@@ -155,8 +161,16 @@ def main() -> int:
             elif isinstance(node, ast.Name) and node.id == "DICT_EMOJIS" and rel not in DICT_READERS:
                 errors.append(f"{rel}:{node.lineno}: DICT_EMOJIS outside emojis.py, use emo('e_x') or {{e_x}} in t()")
             elif isinstance(node, ast.Call):
-                if callee(node) == "emo" and node.args and isinstance(node.args[0], ast.Constant):
-                    used.append((f"{rel}:{node.lineno}", node.args[0].value))
+                key = node.args[0] if callee(node) == "emo" and node.args else None
+                if isinstance(key, ast.Constant):
+                    used.append((f"{rel}:{node.lineno}", key.value))
+                    if key.value in aliases:
+                        errors.append(
+                            f"{rel}:{node.lineno}: use emo('e_{aliases[key.value].lower()}'), "
+                            "EMOJI_ALIASES only keep the names translations already use"
+                        )
+                elif isinstance(key, ast.JoinedStr) and isinstance(key.values[0], ast.Constant):
+                    prefixes.add(key.values[0].value)
                 kwargs |= {kw.arg for kw in node.keywords if kw.arg}
                 fields = PLAIN_TEXT_ARGS.get(callee(node), set())
                 if callee(node) == "__init__" and isinstance(node.func.value, ast.Call):
@@ -169,12 +183,24 @@ def main() -> int:
                         )
     for key, value in en.items():
         used += [(f"locales/en.json [{key}]", k) for k in PLACEHOLDER_RE.findall(value)]
+        refs.update(PLACEHOLDER_RE.findall(value))
         if CUSTOM_RE.search(value):
             errors.append(f"locales/en.json [{key}]: hardcoded emoji ID, use an {{e_name}} placeholder")
 
     for where, key in used:
         if key not in known and key not in kwargs:
             errors.append(f"{where}: {{{key}}} is not a known emoji, Discord would show it as raw text")
+
+    alias_targets = {target.lower() for key, target in aliases.items() if key in refs}
+    errors += [f"emojis.py EMOJI_ALIASES[{k!r}]: not used, remove it" for k in aliases if k not in refs]
+    errors += [f"emojis.py DICT_EMOJIS[{k!r}]: not used, remove it" for k in sorted(unicode_keys - refs)]
+    errors += [
+        f"assets/emojis/{p.name}: never used, delete it (git history keeps it) then run !emojis_prune"
+        for p in assets
+        if f"e_{p.stem}" not in refs
+        and p.stem not in alias_targets
+        and not any(f"e_{p.stem}".startswith(prefix) for prefix in prefixes)
+    ]
 
     for err in errors:
         print(f"::error::{err}" if "GITHUB_ACTIONS" in os.environ else f"ERROR: {err}")

@@ -17,22 +17,17 @@ STATE_PATH = Path(__file__).parent / "data" / "emoji_state.json"
 # e_<name> key per application emoji (one per file in assets/emojis), with the IDs of the running bot.
 DICT_EMOJIS = {
     "e_std_alarm_clock": "⏰",
-    "e_std_ambulance": "🚑",
-    "e_std_anchor": "⚓",
     "e_std_backhand_index_pointing_down": "👇",
     "e_std_balance_scale": "⚖️",
     "e_std_bar_chart": "📊",
     "e_std_bullseye": "🎯",
-    "e_std_calendar": "📅",
     "e_std_counterclockwise_arrows_button": "🔄",
     "e_std_crossed_swords": "⚔️",
     "e_std_crown": "👑",
     "e_std_door": "🚪",
     "e_std_dove": "🕊️",
-    "e_std_face_with_tears_of_joy": "😂",
     "e_std_floppy_disk": "💾",
     "e_std_gear": "⚙️",
-    "e_std_gem_stone": "💎",
     "e_std_green_circle": "🟢",
     "e_std_hot_beverage": "☕",
     "e_std_hourglass_not_done": "⏳",
@@ -43,21 +38,18 @@ DICT_EMOJIS = {
     "e_std_newspaper": "📰",
     "e_std_open_file_folder": "📂",
     "e_std_open_mailbox_with_lowered_flag": "📭",
-    "e_std_orange_circle": "🟠",
     "e_std_prohibited": "🚫",
     "e_std_red_circle": "🔴",
     "e_std_red_heart": "❤️",
     "e_std_robot": "🤖",
-    "e_std_rocket": "🚀",
     "e_keyboard": "⌨️",
 }
 
-# Keys whose name differs from the image file name (still used by en.json and Crowdin).
+# Old names that translated texts still use (renaming them changes Crowdin placeholders).
+# Code never uses them: emo() takes the file key, e.g. emo("e_season") rather than e_std_trophy.
 EMOJI_ALIASES = {
     "e_dm": "message",
     "e_staff": "moderador",
-    "e_information": "Information",
-    "e_le_hraut_lumbricus_2": "Le_Hraut_Lumbricus_2",
     "e_std_chart_decreasing": "chart_down",
     "e_std_chart_increasing": "chart_up",
     "e_std_satellite_antenna": "status",
@@ -75,11 +67,6 @@ EMOJI_ALIASES = {
     "e_time": "waitingids",
     "e_heart": "pinkhearts",
     "e_marshal": "stalwartmarshal",
-    "e_next": "nextpage",
-    "e_last": "lastpage",
-    "e_level_title_1": "title_level_1",
-    "e_level_title_2": "title_level_2",
-    "e_level_title_3": "title_level_3",
     "e_generalsforumlogo": "generalforum",
     "e_fort": "fortresses",
     "e_storm": "aquamarine_brut",

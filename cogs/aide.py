@@ -913,15 +913,15 @@ class HelpSelect(discord.ui.Select):
             )
             embed.description = desc
         else:
-            e_staff = emo("e_staff")
+            e_staff = emo("e_moderador")
             e_working = emo("e_working")
             e_server = emo("e_server")
-            e_dm = emo("e_dm")
+            e_dm = emo("e_message")
 
             module_emojis = {
-                "storm": emo("e_storm"),
-                "fortress": emo("e_fort"),
-                "advanced_castle": emo("e_castle"),
+                "storm": emo("e_aquamarine_brut"),
+                "fortress": emo("e_fortresses"),
+                "advanced_castle": emo("e_castles"),
             }
 
             legende = t(
@@ -1222,9 +1222,9 @@ class AideCog(commands.Cog):
 
         e_yes = emo("e_greencirclebullet")
         e_no = emo("e_tomatobulletpoint")
-        e_storm = emo("e_storm")
-        e_fort = emo("e_fort")
-        e_castle = emo("e_castle")
+        e_storm = emo("e_aquamarine_brut")
+        e_fort = emo("e_fortresses")
+        e_castle = emo("e_castles")
 
         modules_val = t(
             langue,

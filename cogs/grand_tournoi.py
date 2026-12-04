@@ -361,7 +361,7 @@ class GrandTournoiCog(commands.Cog):
 
         e_div = emo(f"e_division{current_div}", "🏅")
         e_listitem = emo("e_listitem")
-        e_std_scroll = emo("e_std_scroll")
+        e_std_scroll = emo("e_book")
         e_gt = emo("e_grandtournament")
 
         synth_text = t(

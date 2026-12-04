@@ -48,8 +48,8 @@ class HistoriqueView(GuardedView):
         self.btn_position.label = t(langue, "prof_hist_btn_mouvements", defaut="Mouvements")
         self.btn_position.emoji = emo("e_moove")
 
-        self.btn_prev.emoji = emo("e_last")
-        self.btn_next.emoji = emo("e_next")
+        self.btn_prev.emoji = emo("e_lastpage")
+        self.btn_next.emoji = emo("e_nextpage")
 
         self.btn_tracker = (
             discord.ui.Button(
@@ -197,8 +197,8 @@ class JoueursCog(commands.Cog):
                 return float(api_current[key]) - float(api_previous[key])
             return 0
 
-        e_up = emo("e_std_chart_increasing")
-        e_down = emo("e_std_chart_decreasing")
+        e_up = emo("e_chart_up")
+        e_down = emo("e_chart_down")
 
         def format_var(val):
             if val == 0:

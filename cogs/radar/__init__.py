@@ -154,7 +154,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_warning = emo("e_warning")
         e_nocheck = emo("e_nocheck")
         e_bullseye = emo("e_std_bullseye")
-        e_wink = emo("e_std_winking_face")
+        e_wink = emo("e_guides")
 
         if not p_id:
             msg_not_found = t(
@@ -264,7 +264,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_warning = emo("e_warning")
         e_nocheck = emo("e_nocheck")
         e_alli = emo("e_alliance_icon")
-        e_wink = emo("e_std_winking_face")
+        e_wink = emo("e_guides")
 
         try:
             url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name)}"
@@ -573,7 +573,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_warning = emo("e_warning")
         e_nocheck = emo("e_nocheck")
         e_bullseye = emo("e_std_bullseye")
-        e_wink = emo("e_std_winking_face")
+        e_wink = emo("e_guides")
         e_down = emo("e_std_backhand_index_pointing_down")
 
         if not p_id:
@@ -683,7 +683,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_warning = emo("e_warning")
         e_nocheck = emo("e_nocheck")
         e_alli = emo("e_alliance_icon")
-        e_wink = emo("e_std_winking_face")
+        e_wink = emo("e_guides")
         e_down = emo("e_std_backhand_index_pointing_down")
 
         try:
