@@ -80,7 +80,9 @@ class AlliancesCog(commands.Cog):
 
             if not is_live:
                 # Cache partagé : une 2e copie complète d'un gros serveur (FR1) dépasserait la limite mémoire du conteneur.
-                local_data = (await get_cached_data(serveur))["players_data"]
+                cache = await get_cached_data(serveur)
+                local_data = cache["players_data"]
+                collected_time = cache["scan_date"]
 
                 for p_info in local_data.values():
                     a_obj = p_info.get("alliance")

@@ -606,6 +606,7 @@ async def get_cached_data(serveur="E4K_FR1"):
             "players_data": {},
             "alliances": [],
             "alliance_members": {},
+            "scan_date": None,
             "last_refresh": 0,
         },
     )
@@ -613,29 +614,30 @@ async def get_cached_data(serveur="E4K_FR1"):
     def _lecture_lourde():
         dossier_serveur = BASE_DATA_PATH / "server_scans" / serveur
         if not dossier_serveur.exists():
-            return {}
+            return {}, None
 
         player_files = list(dossier_serveur.rglob("server_*.json"))
         if not player_files:
-            return {}
+            return {}, None
 
         latest = max(player_files, key=lambda p: p.stat().st_mtime)
 
         try:
             with open(latest, encoding="utf-8") as f:
-                return json.load(f).get("players", {})
+                scan = json.load(f)
+            return scan.get("players", {}), scan.get("scan_date")
         except json.JSONDecodeError as e:
             # Never delete here: the newest scan may be valid and the error transient.
             logger.error(f"❌ [Cache] Fichier corrompu détecté pour {serveur} ({latest.name}) : {e}")
             obs.record_error(source="utils", scope="cache_load_corrupt", exception=e, cog="utils")
-            return {}
+            return {}, None
         except Exception as e:
             logger.error(f"❌ [Cache] Erreur lors de la lecture lourde de {serveur} : {e}")
             obs.record_error(source="utils", scope="cache_load", exception=e, cog="utils")
-            return {}
+            return {}, None
 
     if time.time() - entry["last_refresh"] > 300:
-        players_data = await asyncio.to_thread(_lecture_lourde)
+        players_data, entry["scan_date"] = await asyncio.to_thread(_lecture_lourde)
         entry["players_data"] = players_data
         entry["players"] = list(players_data.keys())
 

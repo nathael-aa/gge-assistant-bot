@@ -1,7 +1,9 @@
+import asyncio
 import json
 import tracemalloc
 from types import SimpleNamespace
 
+import utils
 from cogs.scan_serveurs import ScanServeursCog
 
 
@@ -42,3 +44,16 @@ def test_save_results_does_not_hold_the_whole_json_in_memory(tmp_path):
     assert extra < data_size / 2, (
         f"save_results used {extra / 2**20:.1f} MB extra for {data_size / 2**20:.1f} MB of data"
     )
+
+
+def test_cache_keeps_the_scan_date_for_plan_b(tmp_path, monkeypatch):
+    # /alliance profile in Plan B showed the current time instead of the date of the scanned data.
+    monkeypatch.setattr(utils, "BASE_DATA_PATH", tmp_path)
+    monkeypatch.setattr(utils.cache_mngr, "server_data", {})
+    players = {"Kairos": {"alliance": "Old SchooI®", "main_points": "900"}}
+    path = ScanServeursCog.save_results(SimpleNamespace(base_output_dir=tmp_path / "server_scans"), players, 1.0, "FR1")
+
+    cache = asyncio.run(utils.get_cached_data("FR1"))
+
+    assert cache["players_data"] == players
+    assert cache["scan_date"] == json.loads(path.read_text(encoding="utf-8"))["scan_date"]
