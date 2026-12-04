@@ -173,11 +173,16 @@ jobs:
             TITLE="❌ CI en échec — $REF_NAME"
           fi
 
-          DESC=$(printf "**Dépôt :** \`%s\`\n**Déclencheur :** \`%s\` • **Commit :** \`%.7s\` • **Auteur :** %s\n\n• **Lint :** %s\n• **Dependency audit :** %s\n• **Docker / Trivy :** %s" \
+          DESC=$(printf "**Dépôt :** \`%s\`\n**Déclencheur :** \`%s\` • **Commit :** \`%.7s\` • **Auteur :** %s\n\n• **Lint, locales & tests :** %s\n• **Dependency audit :** %s\n• **Docker / Trivy :** %s" \
             "$REPO" "$EVENT_NAME" "$COMMIT_SHA" "$ACTOR" \
             "$(fmt_status "$LINT_RESULT")" \
             "$(fmt_status "$DEPS_RESULT")" \
             "$(fmt_status "$DOCKER_RESULT")")
+
+          # Same tag as metadata-action type=sha: what to put instead of latest on the server to roll back.
+          if [[ "$DOCKER_RESULT" == "success" ]]; then
+            DESC+=$(printf "\n\n**Image :** \`ghcr.io/%s:sha-%.7s\`" "$REPO" "$COMMIT_SHA")
+          fi
 
           PAYLOAD=$(jq -n \
             --arg title "$TITLE" \
