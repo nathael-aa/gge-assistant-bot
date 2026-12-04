@@ -730,7 +730,7 @@ class GGEAssistantBot(commands.Bot):
 
         try:
             if self.maintenance_mode:
-                statut_maint = t("fr", "bot_activity_maintenance", defaut="🚧 EN MAINTENANCE 🚧")
+                statut_maint = t("en", "bot_activity_maintenance", defaut="🚧 EN MAINTENANCE 🚧")
                 activity = discord.Activity(type=discord.ActivityType.watching, name=statut_maint)
                 await self.change_presence(activity=activity, status=discord.Status.dnd)
                 return
