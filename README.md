@@ -110,6 +110,7 @@
 │   ├── test_catalog_diff.py
 │   ├── test_emojis_sync.py
 │   ├── test_guild_config.py
+│   ├── test_maintenance_alerts.py
 │   ├── test_radar_keys.py
 │   ├── test_registry_sync.py
 │   ├── test_scan_save.py
@@ -126,7 +127,7 @@
 ├── ruff.toml
 └── utils.py
 
-14 directories, 59 files
+14 directories, 60 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
