@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import traceback
 from datetime import datetime, timedelta
@@ -11,7 +10,6 @@ from discord.ext import commands
 
 import observability as obs
 from utils import (
-    BASE_DATA_PATH,
     DICT_EMOJIS,
     GgeTrackerLinkView,
     PaginationView,
@@ -81,19 +79,8 @@ class AlliancesCog(commands.Cog):
                 logger.warning(f"⚠️ [Profils - Alliance] API inaccessible, passage au Plan B... ({e})")
 
             if not is_live:
-                player_files = list((BASE_DATA_PATH / "server_scans" / serveur).rglob("server_*.json"))
-                local_data = {}
-
-                if player_files:
-                    latest = max(player_files, key=lambda p: p.stat().st_mtime)
-
-                    def _load_local_json():
-                        with open(latest, encoding="utf-8") as f:
-                            return json.load(f)
-
-                    full_json = await asyncio.to_thread(_load_local_json)
-                    local_data = full_json.get("players", {})
-                    collected_time = full_json.get("collected_at")
+                # Cache partagé : une 2e copie complète d'un gros serveur (FR1) dépasserait la limite mémoire du conteneur.
+                local_data = (await get_cached_data(serveur))["players_data"]
 
                 for p_info in local_data.values():
                     a_obj = p_info.get("alliance")
@@ -809,30 +796,18 @@ class AlliancesCog(commands.Cog):
 
         if not alliance_id:
             try:
-                from utils import BASE_DATA_PATH
+                local_data = (await get_cached_data(serveur))["players_data"]
 
-                player_files = list((BASE_DATA_PATH / "server_scans" / serveur).rglob("server_*.json"))
-                if player_files:
-                    latest = max(player_files, key=lambda p: p.stat().st_mtime)
-
-                    def _load_local_json():
-                        with open(latest, encoding="utf-8") as f:
-                            return json.load(f).get("players", {})
-
-                    local_data = await asyncio.to_thread(_load_local_json)
-
-                    for p_info in local_data.values():
-                        a_obj = p_info.get("alliance")
-                        a_name = (
-                            a_obj.get("name") if isinstance(a_obj, dict) else (p_info.get("alliance_name") or a_obj)
-                        )
-                        if a_name and str(a_name).lower() == alliance_name.lower():
-                            aid = p_info.get("allianceId") or p_info.get("alliance_id")
-                            if not aid and isinstance(a_obj, dict):
-                                aid = a_obj.get("allianceId") or a_obj.get("alliance_id")
-                            if aid:
-                                alliance_id = str(aid)
-                                break
+                for p_info in local_data.values():
+                    a_obj = p_info.get("alliance")
+                    a_name = a_obj.get("name") if isinstance(a_obj, dict) else (p_info.get("alliance_name") or a_obj)
+                    if a_name and str(a_name).lower() == alliance_name.lower():
+                        aid = p_info.get("allianceId") or p_info.get("alliance_id")
+                        if not aid and isinstance(a_obj, dict):
+                            aid = a_obj.get("allianceId") or a_obj.get("alliance_id")
+                        if aid:
+                            alliance_id = str(aid)
+                            break
             except Exception as e:
                 logger.error(f"❌ [Description Alliance] Erreur Plan B (Scan local) pour {alliance_name} : {e}")
 

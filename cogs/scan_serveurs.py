@@ -256,8 +256,11 @@ class ScanServeursCog(commands.Cog):
             "players": players_data,
         }
 
-        # Sauvegarde du scan complet lourd
-        write_text_atomic(filepath, json.dumps(output_data, indent=2, ensure_ascii=False))
+        # Sauvegarde du scan complet lourd : json.dump écrit par morceaux, json.dumps (chaîne entière) dépassait 512 Mo sur FR1.
+        tmp = f"{filepath}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(output_data, f, ensure_ascii=False)
+        os.replace(tmp, filepath)
 
         # ==========================================
         # CRÉATION DES INDEX LÉGERS (AUTOCOMPLÉTION)
