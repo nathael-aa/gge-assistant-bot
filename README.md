@@ -107,12 +107,16 @@
 │   ├── check_emojis.py
 │   └── check_locales.py
 ├── tests
+│   ├── test_calendar_year.py
 │   ├── test_catalog_diff.py
 │   ├── test_emojis_sync.py
 │   ├── test_guild_config.py
+│   ├── test_hub_retitled.py
 │   ├── test_maintenance_alerts.py
+│   ├── test_radar_filters.py
 │   ├── test_radar_keys.py
 │   ├── test_registry_sync.py
+│   ├── test_rival_alert.py
 │   ├── test_scan_save.py
 │   └── test_storm_active_alerts.py
 ├── Dockerfile
@@ -127,7 +131,7 @@
 ├── ruff.toml
 └── utils.py
 
-14 directories, 60 files
+14 directories, 64 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
