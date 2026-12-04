@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import os
+import signal
 import socket
 import sys
 import time
@@ -247,6 +248,16 @@ class WelcomeView(GuardedView):
 # =======================================
 # CLASSE PRINCIPALE
 # =======================================
+RUNNING_FLAG = BASE_DATA_PATH / "bot_running.flag"
+
+
+def _mark_running() -> bool:
+    """Create the running flag. True if it was already there: the previous process never reached close()."""
+    unclean = RUNNING_FLAG.exists()
+    RUNNING_FLAG.touch()
+    return unclean
+
+
 class GGEAssistantBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
@@ -261,6 +272,7 @@ class GGEAssistantBot(commands.Bot):
         self.scan_flag_detected = False
         # on_ready fires again on every gateway reconnect: restart notices must go out once per process
         self._startup_notified = False
+        self.unclean_restart = False
 
         self.status_index = 0
         self.custom_status = None
@@ -286,6 +298,31 @@ class GGEAssistantBot(commands.Bot):
         # DEMMARAGE OBS
         # =======================================
         await obs.start(self)
+
+        # =======================================
+        # ARRÊT PROPRE ET DÉTECTION DES CRASHS
+        # =======================================
+        # Python is PID 1 in Docker and ignores SIGTERM without a handler: docker stop waited 10 s, then SIGKILL skipped close().
+        def _on_sigterm():
+            self._sigterm_task = asyncio.create_task(self.close())
+
+        try:
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, _on_sigterm)
+        except NotImplementedError:  # Windows
+            pass
+
+        self.unclean_restart = await asyncio.to_thread(_mark_running)
+        if self.unclean_restart:
+            logger.warning(
+                "⚠️ [Bot] Redémarrage inattendu : le processus précédent s'est arrêté sans close() (crash, OOM ou kill)."
+            )
+            obs.record_error(
+                source="core",
+                scope="unclean_restart",
+                severity="critical",
+                cog="core",
+                traceback_text="Previous process exited without close(): crash, OOM kill or SIGKILL.",
+            )
 
         # =======================================
         # CONNEXION IPV4 ET RATE-LIMIT GLOBALE
@@ -406,11 +443,22 @@ class GGEAssistantBot(commands.Bot):
         # ==========================================
         webhook_start = os.getenv("WEBHOOK_START")
         if webhook_start and webhook_start.startswith("http"):
-            embed = discord.Embed(
-                title="🚀 Redémarrage Réussi",
-                description=f"Le bot est de nouveau en ligne et 100% opérationnel.\n**Version :** `{BOT_VERSION}`\n**Serveurs :** `{len(self.guilds)}`",
-                color=0x2ECC71,
-            )
+            infos = f"**Version :** `{BOT_VERSION}`\n**Serveurs :** `{len(self.guilds)}`"
+            if self.unclean_restart:
+                embed = discord.Embed(
+                    title="⚠️ Redémarrage inattendu",
+                    description=(
+                        "Le processus précédent s'est arrêté sans arrêt propre : crash, manque de mémoire (OOM) ou kill. "
+                        f"Le bot est de nouveau en ligne.\n{infos}"
+                    ),
+                    color=0xE67E22,
+                )
+            else:
+                embed = discord.Embed(
+                    title="🚀 Redémarrage Réussi",
+                    description=f"Le bot est de nouveau en ligne et 100% opérationnel.\n{infos}",
+                    color=0x2ECC71,
+                )
             try:
                 webhook = discord.Webhook.from_url(webhook_start, session=self.session.session)
                 self.loop.create_task(webhook.send(embed=embed, username="GGE Console 🟢"))
@@ -1635,6 +1683,8 @@ class GGEAssistantBot(commands.Bot):
     # FERMETURE DES TACHES
     # ==========================================
     async def close(self):
+        # Removed first: an intended shutdown is clean even if the cleanup below fails.
+        await asyncio.to_thread(RUNNING_FLAG.unlink, missing_ok=True)
 
         if hasattr(self, "flag_watcher_task"):
             self.flag_watcher_task.cancel()

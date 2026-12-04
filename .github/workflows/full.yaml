@@ -114,6 +114,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
+          # latest + sha-<commit> : revenir en arrière = changer le tag d'image sur le serveur
+          tags: |
+            type=raw,value=latest
+            type=sha
 
       # 4. On pousse l'image scannée sur GHCR
       - name: Push image to GHCR
@@ -122,7 +126,7 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository }}:latest
+          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
