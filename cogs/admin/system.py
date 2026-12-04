@@ -268,7 +268,7 @@ class AdminSystem(commands.Cog):
             msg = t(
                 langue,
                 "admin_maint_on",
-                defaut="🚧 **Mode Maintenance : 🔴 ACTIVÉ**\n*Le bot ignore toutes les commandes Slash.*",
+                defaut="🚧 **Mode Maintenance : 🔴 ACTIVÉ**\n*Le bot ignore toutes les commandes Slash et suspend les alertes automatiques (celles manquées ne seront pas envoyées).*",
             )
             await ctx.send(msg)
             statut_maint = t("en", "bot_activity_maintenance", defaut="🛠️ Under Maintenance 🛠️")

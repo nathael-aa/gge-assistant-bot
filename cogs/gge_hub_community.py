@@ -868,7 +868,9 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
 
     @tasks.loop(minutes=15)
     async def check_hub_news_task(self):
-        await self.check_hub_news_logic()
+        # Maintenance: news are held, not lost; the anti-spam shield caps the catch-up at resume
+        if not getattr(self.bot, "maintenance_mode", False):
+            await self.check_hub_news_logic()
 
     async def check_hub_news_logic(self):
         """Logique d'envoi et traduction."""

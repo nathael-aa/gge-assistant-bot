@@ -875,6 +875,8 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             maintenant = discord.utils.utcnow()
             sessions_modifiees = False
             ended_sessions = []
+            # Maintenance: sessions still end and scan (targets marked notified), only the DMs are dropped
+            paused = getattr(self.bot, "maintenance_mode", False)
 
             for user_id, info in list(sessions.items()):
                 joueur = info.get("joueur", "Inconnu")
@@ -888,6 +890,8 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                         ended_sessions.append((user_id, session_info.get("end_time")))
                         sessions_modifiees = True
                         await self.deactivate_user_views(user_id)
+                        if paused:
+                            continue
                         try:
                             user = self.bot.get_user(int(user_id)) or await self.bot.fetch_user(int(user_id))
                             embed_recap, tracker_url = await self.build_session_recap_embed(
@@ -921,7 +925,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                 info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
                 sessions_modifiees = True
 
-                if cibles_list:
+                if cibles_list and not paused:
                     try:
                         await self.disable_previous_relaunch_buttons(user_id)
                         user = self.bot.get_user(int(user_id)) or await self.bot.fetch_user(int(user_id))

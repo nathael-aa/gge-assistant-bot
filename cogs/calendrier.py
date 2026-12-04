@@ -610,6 +610,8 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
         notified = data.get("notified", [])
         removed_guilds = set()
         modifie = False
+        # Maintenance: due events are still marked notified, so nothing is replayed at resume
+        paused = getattr(self.bot, "maintenance_mode", False)
 
         for ev in events:
             meta = self.event_mapping.get(ev["key"])
@@ -620,7 +622,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             uid_end = f"{ev['key']}_{ev['end'].strftime('%Y-%m-%d')}_end"
 
             if maintenant >= ev["start"] and uid_start not in notified:
-                if ev["start"].date() == maintenant.date():
+                if ev["start"].date() == maintenant.date() and not paused:
                     logger.info(f"🔎 [Calendar] DÉCLENCHEMENT DÉBUT de {meta['name_default']}")
                     ts_fin = int(ev["end"].timestamp())
 
@@ -719,7 +721,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                 modifie = True
 
             if maintenant >= ev["end"] and uid_end not in notified:
-                if ev["end"].date() == maintenant.date():
+                if ev["end"].date() == maintenant.date() and not paused:
                     logger.info(f"🔎 [Calendar] DÉCLENCHEMENT FIN de {meta['name_default']}")
 
                     guilds_to_remove = []

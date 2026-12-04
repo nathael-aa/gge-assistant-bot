@@ -1743,7 +1743,8 @@ class IlesOrageusesCog(commands.Cog):
                     except Exception:
                         continue
 
-                if not isles_to_announce and not forts_to_announce:
+                # Maintenance: uids above are already marked notified, so skipped spawns are never replayed
+                if (not isles_to_announce and not forts_to_announce) or getattr(self.bot, "maintenance_mode", False):
                     continue
 
                 for guild_id_str, config in guilds_list:

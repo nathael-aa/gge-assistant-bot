@@ -793,7 +793,8 @@ class EvenementsCog(commands.Cog):
                     if score_rival > old_score_rival:
                         pourcentage = (score_rival / mon_score * 100) if mon_score > 0 else 999
 
-                        if pourcentage >= threshold:
+                        # Maintenance: the score is still recorded below, the alert is dropped
+                        if pourcentage >= threshold and not getattr(self.bot, "maintenance_mode", False):
                             diff = score_rival - mon_score
 
                             embeds_locales = {}

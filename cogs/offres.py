@@ -475,6 +475,8 @@ class OffersCog(commands.Cog):
                                 }
                             channel_deliveries[c_id]["categories"][cat_key] = cat_embeds
 
+            if getattr(self.bot, "maintenance_mode", False):
+                channel_deliveries = {}  # Maintenance: offers are cached as seen, not announced later
             # Délai entre les envois vers différents salons pour éviter de surcharger l'API Discord
             for channel_id, data in channel_deliveries.items():
                 try:

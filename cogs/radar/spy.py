@@ -95,6 +95,8 @@ class RadarSpyMixin:
         target_id: str = "",
         gge_server: str = "",
     ):
+        if getattr(self.bot, "maintenance_mode", False):
+            return  # Maintenance: the scan keeps its state, the alert is dropped (no burst at resume)
         destinataires = livres = bloques = echecs = 0
 
         for user_id, prefs in abonnes.items():
@@ -142,7 +144,7 @@ class RadarSpyMixin:
             )
 
     async def envoyer_alerte_serveur(self, guild_abonnes: dict, type_filtre: str, embeds_locales: dict):
-        if not guild_abonnes:
+        if not guild_abonnes or getattr(self.bot, "maintenance_mode", False):
             return
 
         data = await load_surveillance_async()

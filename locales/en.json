@@ -9,7 +9,7 @@
     "admin_log_not_found": "{e_error} Unable to find the log archive for **{date}**.",
     "admin_log_success": "{e_listitem} **Extraction successful.** Here are the system logs for **{date}**:",
     "admin_maint_off": "{e_working} **Maintenance Mode: {e_greencirclebullet} DISABLED**\n*The bot is accessible to everyone again.*",
-    "admin_maint_on": "{e_working} **Maintenance Mode: {e_tomatobulletpoint} ENABLED**\n*The bot ignores all Slash commands.*",
+    "admin_maint_on": "{e_working} **Maintenance Mode: {e_tomatobulletpoint} ENABLED**\n*The bot ignores all Slash commands and pauses automatic alerts (missed ones are not sent afterwards).*",
     "admin_restart": "**Restarting...** The bot is disconnecting and should be back in a few seconds.",
     "admin_servers_desc_file": "The bot is currently on **{count} servers**.\n*The complete and detailed list is available in the attached file.*",
     "admin_servers_title": "{e_bot} Connected Servers",
