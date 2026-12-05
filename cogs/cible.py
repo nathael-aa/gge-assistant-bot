@@ -384,6 +384,26 @@ class TargetWizard(GuardedView):
             a_off = t(self.langue, "wizard_btn_alli_off", defaut="Alliance: Not required")
             self.add_item(ToggleButton("only_with_alliance", self, a_on, a_off, emoji_on=e_alli, emoji_off=e_alli))
 
+            # leftAllianceDays: players with no alliance who left one recently (the API accepts 1 to 30)
+            e_door = emo("e_std_door")
+            left_states = [
+                {
+                    "label": t(self.langue, "wizard_btn_left_any", defaut="Left alliance: Any"),
+                    "value": -1,
+                    "style": discord.ButtonStyle.secondary,
+                    "emoji": e_door,
+                }
+            ] + [
+                {
+                    "label": t(self.langue, "wizard_btn_left_days", n=n, defaut=f"Left alliance ≤ {n} days"),
+                    "value": n,
+                    "style": discord.ButtonStyle.success,
+                    "emoji": e_door,
+                }
+                for n in (7, 30)
+            ]
+            self.add_item(CycleButton("left_alliance_days", self, left_states))
+
             lbl_all = t(self.langue, "wizard_btn_act_all", defaut="Active & Ruins")
             lbl_act = t(self.langue, "wizard_btn_act_on", defaut="Active Players (Only)")
             lbl_inact = t(self.langue, "wizard_btn_act_off", defaut="Ruins (Only)")
@@ -519,9 +539,15 @@ class TargetWizard(GuardedView):
         l_for = t(self.langue, "wizard_lbl_for", defaut="Force Alliance")
         l_act = t(self.langue, "wizard_lbl_act", defaut="Activity")
         l_excl = t(self.langue, "wizard_lbl_excl", defaut="Exclusions")
+        l_left = t(self.langue, "wizard_lbl_left", defaut="Left an alliance")
+        left_days = self.config.get("left_alliance_days", -1)
+        txt_left = t(self.langue, "wizard_val_left_days", n=left_days, defaut=f"≤ {left_days} days")
+        if left_days == -1:
+            txt_left = "♾️"
 
         f3_val = (
-            f"**{l_col}** : {txt_doves}\n**{l_for}** : {txt_alli}\n**{l_act}** : {txt_act}\n**{l_excl}** : {txt_excl}"
+            f"**{l_col}** : {txt_doves}\n**{l_for}** : {txt_alli}\n**{l_act}** : {txt_act}\n"
+            f"**{l_left}** : {txt_left}\n**{l_excl}** : {txt_excl}"
         )
 
         t1 = t(self.langue, "wizard_t1", defaut="{e_std_bullseye} Core Criteria")
@@ -722,17 +748,9 @@ class CibleCog(commands.Cog):
         a_name_real = origin_player
         a_coords = {"x": None, "y": None}
 
-        try:
-            search_url = f"https://api.gge-tracker.com/api/v1/players/{urllib.parse.quote(origin_player)}"
-            async with session_active.get(search_url, headers=headers, timeout=5) as r:
-                if r.status == 200:
-                    p_data = await r.json()
-                    if isinstance(p_data, list) and p_data:
-                        p_data = p_data[0]
-                    if isinstance(p_data, dict):
-                        a_name_real = str(p_data.get("playerName") or p_data.get("name") or origin_player)
-
-            coords_url = f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(a_name_real)}"
+        async def main_castle_coords(name):
+            """Main castle (kingdom 0, type 1). castle/search spends the game-command quota (600/day)."""
+            coords_url = f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(name)}"
             async with session_active.get(coords_url, headers=headers, timeout=5) as r:
                 if r.status == 200:
                     c_data = await r.json()
@@ -744,9 +762,23 @@ class CibleCog(commands.Cog):
                                 str(c.get("kingdomId", c.get("kingdom_id", "X"))) == "0"
                                 and str(c.get("type", c.get("castle_type", "X"))) == "1"
                             ):
-                                a_coords["x"] = c.get("positionX") or c.get("position_x") or c.get("x")
-                                a_coords["y"] = c.get("positionY") or c.get("position_y") or c.get("y")
-                                break
+                                return (
+                                    c.get("positionX") or c.get("position_x") or c.get("x"),
+                                    c.get("positionY") or c.get("position_y") or c.get("y"),
+                                )
+            return None, None
+
+        try:
+            search_url = f"https://api.gge-tracker.com/api/v1/players/{urllib.parse.quote(origin_player)}"
+            async with session_active.get(search_url, headers=headers, timeout=5) as r:
+                if r.status == 200:
+                    p_data = await r.json()
+                    if isinstance(p_data, list) and p_data:
+                        p_data = p_data[0]
+                    if isinstance(p_data, dict):
+                        a_name_real = str(p_data.get("playerName") or p_data.get("name") or origin_player)
+
+            a_coords["x"], a_coords["y"] = await main_castle_coords(a_name_real)
         except Exception as e:
             logger.error(f"❌ [Cible] Erreur lors de la récupération des coordonnées pour {origin_player} : {e}")
             pass
@@ -784,6 +816,9 @@ class CibleCog(commands.Cog):
             "banFilter": -1,
             "inactiveFilter": -1,
         }
+
+        if user_rules.get("left_alliance_days", -1) != -1:
+            params["leftAllianceDays"] = user_rules["left_alliance_days"]
 
         act_filter = config.get("activity_filter", "all")
         if act_filter == "active":
@@ -899,35 +934,11 @@ class CibleCog(commands.Cog):
                         if config["glory_max"] != -1 and t_glory > config["glory_max"]:
                             return None
 
-                        tx, ty, dist = "???", "???", 9999
-                        try:
-                            async with session_active.get(
-                                f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(t_name)}",
-                                headers=headers,
-                                timeout=5,
-                            ) as res:
-                                if res.status == 200:
-                                    c_data = await res.json()
-                                    if isinstance(c_data, dict):
-                                        c_data = [c_data]
-                                    for c in c_data:
-                                        if (
-                                            str(c.get("kingdomId", c.get("kingdom_id", "X"))) == "0"
-                                            and str(c.get("type", c.get("castle_type", "X"))) == "1"
-                                        ):
-                                            tx = c.get("positionX") or c.get("position_x") or c.get("x")
-                                            ty = c.get("positionY") or c.get("position_y") or c.get("y")
-                                            if tx is not None and ty is not None:
-                                                dist = math.sqrt(
-                                                    (float(tx) - float(a_coords["x"])) ** 2
-                                                    + (float(ty) - float(a_coords["y"])) ** 2
-                                                )
-                                            break
-                        except Exception:
-                            pass
+                        # Main castle to main castle, computed by the API from playerNameForDistance; 0 = no known castle
+                        dist = float(p.get("calculated_distance") or 0)
 
                         if (
-                            tx == "???"
+                            not dist
                             or (config["dist_min"] != -1 and dist < config["dist_min"])
                             or (config["dist_max"] != -1 and dist > config["dist_max"])
                         ):
@@ -946,8 +957,8 @@ class CibleCog(commands.Cog):
                             "glory": t_glory,
                             "loot": t_loot,
                             "dist": dist,
-                            "x": tx,
-                            "y": ty,
+                            "x": "???",
+                            "y": "???",
                             "wall_warning": has_wall_warning,
                             "peace_disabled_at": p.get("peace_disabled_at", "null"),
                         }
@@ -976,6 +987,12 @@ class CibleCog(commands.Cog):
         random.shuffle(final_targets)
         best_targets = final_targets[:10]
         best_targets.sort(key=lambda x: x["dist"])
+
+        # Coordinates only for the targets shown, to keep castle/search off the game-command quota
+        coords = await asyncio.gather(*(main_castle_coords(c["name"]) for c in best_targets), return_exceptions=True)
+        for cible, xy in zip(best_targets, coords, strict=True):
+            if isinstance(xy, tuple) and None not in xy:
+                cible["x"], cible["y"] = xy
 
         actualisation_dt = discord.utils.utcnow()
 

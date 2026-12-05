@@ -26,6 +26,22 @@ from utils import (
 
 logger = logging.getLogger("GGE_Bot")
 
+# Event types of /players/{id}/vicinity (as the API documents them), most useful first; heading = vic_ev_<type>
+VICINITY_ORDER = (
+    "castle_captured",
+    "castle_relocated",
+    "castle_founded",
+    "castle_vanished",
+    "player_appeared",
+    "alliance_changed",
+    "player_renamed",
+    "protection_started",
+    "protection_ended",
+    "ruin_started",
+    "ruin_ended",
+    "might_spike",
+)
+
 
 # ===========================================
 # 🎛️ MENU INTERACTIF DES FILTRES JOUEURS
@@ -676,7 +692,11 @@ class JoueursCog(commands.Cog):
                                 cy = c.get("positionY")
 
                                 if c_id is not None and k_id is not None and cx is not None and cy is not None:
-                                    tasks.append(fetch_castle_name(c_id, k_id, int(cx), int(cy)))
+                                    # castle/search now names the castles: one analysis each spent the game-command quota
+                                    if c.get("name"):
+                                        castle_names_map[(int(cx), int(cy))] = c["name"]
+                                    else:
+                                        tasks.append(fetch_castle_name(c_id, k_id, int(cx), int(cy)))
 
                             if tasks:
                                 results = await asyncio.gather(*tasks)
@@ -1024,6 +1044,253 @@ class JoueursCog(commands.Cog):
                     )
         except Exception:
             await interaction.followup.send(t(langue, "prof_col_err_conn", defaut="{e_error} Erreur de connexion."))
+
+    async def _find_player(self, player: str, headers: dict) -> dict | None:
+        """Profile from /players/{name}, or None when the player is unknown or the API fails."""
+        async with self.bot.session.get(
+            f"https://api.gge-tracker.com/api/v1/players/{quote(player)}", headers=headers, timeout=8
+        ) as r:
+            if r.status != 200:
+                return None
+            data = await r.json()
+        p_data = data[0] if isinstance(data, list) and data else data
+        return p_data if isinstance(p_data, dict) and (p_data.get("player_id") or p_data.get("id")) else None
+
+    @player_group.command(name="vicinity", description="What moved around a player's castles in the last 7 days")
+    @app_commands.describe(radius="Radius in tiles around each castle (5 to 50, default 30)")
+    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
+    @app_commands.autocomplete(player=joueur_autocomplete)
+    async def vicinity(
+        self, interaction: discord.Interaction, player: str, radius: app_commands.Range[int, 5, 50] = 30
+    ):
+        try:
+            await interaction.response.defer(thinking=True)
+        except Exception:
+            return
+        langue, _ = await get_server_config(interaction)
+        headers = await get_api_headers(interaction)
+
+        try:
+            p_data = await self._find_player(player, headers)
+            if not p_data:
+                return await interaction.followup.send(
+                    t(langue, "prof_col_not_found", j=player, defaut="{e_error} Player **{j}** not found on the API.")
+                )
+            p_id = p_data.get("player_id") or p_data.get("id")
+            async with self.bot.session.get(
+                f"https://api.gge-tracker.com/api/v1/players/{p_id}/vicinity",
+                headers=headers,
+                params={"radius": radius},
+                timeout=15,
+            ) as r:
+                if r.status != 200:
+                    return await interaction.followup.send(
+                        t(
+                            langue,
+                            "ev_err_tech",
+                            e=f"HTTP {r.status}",
+                            defaut=f"{{e_error}} Technical error: {r.status}",
+                        )
+                    )
+                data = await r.json()
+        except Exception as e:
+            logger.error(f"❌ [Profils] Erreur vicinity pour {player} : {e}")
+            obs.record_error(source="command", scope="player_vicinity", exception=e, cog="joueurs")
+            return await interaction.followup.send(
+                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Technical error: {e}")
+            )
+
+        name = (data.get("player") or {}).get("player_name") or player
+        groups: dict[str, list[str]] = {}
+        for ev in data.get("events") or []:  # newest first
+            kind = ev.get("type", "")
+            extra = ""
+            if kind == "alliance_changed":
+                extra = f"{ev.get('old_alliance_name') or '—'} ➔ {ev.get('new_alliance_name') or '—'} · "
+            try:
+                ts = int(datetime.fromisoformat(ev["occurred_at"].replace("Z", "+00:00")).timestamp())
+                quand = f"<t:{ts}:R>"
+            except Exception:
+                quand = "?"
+            alli = f" *[{ev['alliance_name']}]*" if ev.get("alliance_name") else ""
+            dist = t(langue, "vic_dist", d=ev.get("distance", "?"), defaut=f"{ev.get('distance', '?')} tiles away")
+            groups.setdefault(kind, []).append(f"**{ev.get('player_name', '?')}**{alli} · {extra}{dist} · {quand}")
+
+        tracker_url = build_ggetracker_url(f"/player/{p_id}", campaign="player_vicinity")
+        embed = discord.Embed(
+            title=t(langue, "vic_title", j=name, defaut=f"📡 Around {name}"),
+            description=t(
+                langue,
+                "vic_desc",
+                r=radius,
+                n=len(data.get("neighbours") or []),
+                defaut=f"*Last 7 days · {radius} tiles around their castles · {len(data.get('neighbours') or [])} neighbours*",
+            )
+            + ("" if groups else "\n\n" + t(langue, "vic_none", defaut="Nothing moved around these castles.")),
+            color=discord.Color.teal(),
+            url=tracker_url,
+        )
+        rank = {k: i for i, k in enumerate(VICINITY_ORDER)}
+        for kind in sorted(groups, key=lambda k: rank.get(k, len(rank))):
+            lines = groups[kind]
+            heading = t(langue, f"vic_ev_{kind}", defaut=kind.replace("_", " "))
+            # 4 lines x 12 types stays under Discord's 6000-character embed limit
+            more = f"\n*+{len(lines) - 4}…*" if len(lines) > 4 else ""
+            embed.add_field(name=f"{heading} ({len(lines)})", value="\n".join(lines[:4]) + more, inline=False)
+        await setup_embed_footer(embed, interaction, langue)
+        await interaction.followup.send(embed=embed, view=GgeTrackerLinkView(tracker_url))
+
+    @player_group.command(name="chronicle", description="A player's yearly Chronicle (recap card)")
+    @app_commands.describe(year="Year of the Chronicle (default: this year)")
+    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
+    @app_commands.autocomplete(player=joueur_autocomplete)
+    async def chronicle(self, interaction: discord.Interaction, player: str, year: int = None):
+        try:
+            await interaction.response.defer(thinking=True)
+        except Exception:
+            return
+        langue, _ = await get_server_config(interaction)
+        headers = await get_api_headers(interaction)
+        year = year or discord.utils.utcnow().year
+
+        try:
+            p_data = await self._find_player(player, headers)
+            if not p_data:
+                return await interaction.followup.send(
+                    t(langue, "prof_col_not_found", j=player, defaut="{e_error} Player **{j}** not found on the API.")
+                )
+            p_id = p_data.get("player_id") or p_data.get("id")
+            async with self.bot.session.get(
+                f"https://api.gge-tracker.com/api/v1/chronicle/{year}/{p_id}", headers=headers, timeout=15
+            ) as r:
+                data = await r.json() if r.status == 200 else {}
+        except Exception as e:
+            logger.error(f"❌ [Profils] Erreur chronicle pour {player} : {e}")
+            obs.record_error(source="command", scope="player_chronicle", exception=e, cog="joueurs")
+            return await interaction.followup.send(
+                t(langue, "ev_err_tech", e=str(e), defaut=f"{{e_error}} Technical error: {e}")
+            )
+
+        # "too-recent" (server tracked too briefly) and others carry no player recap
+        if data.get("status") != "ready" or not data.get("player"):
+            return await interaction.followup.send(
+                t(langue, "chr_unavailable", j=player, y=year, defaut="{e_information} No {y} Chronicle for **{j}**.")
+            )
+
+        p = data["player"]
+        might, loot, rhythm = p.get("might") or {}, p.get("loot") or {}, p.get("rhythm") or {}
+        events, glory, ali = p.get("events") or {}, p.get("glory") or {}, p.get("alliance") or {}
+        rival, ranking = p.get("rival") or {}, might.get("ranking") or {}
+
+        def day(s):  # "2026-11-27" -> Discord date in the reader's locale (midday UTC: same day everywhere)
+            try:
+                return f"<t:{int(datetime.fromisoformat(f'{s}T12:00:00+00:00').timestamp())}:d>"
+            except Exception:
+                return s or "?"
+
+        fav = events.get("favourite") or ""
+        # Consecutive alliances of the year, last 5 (the API lists them oldest first)
+        parcours = " ➔ ".join(a.get("name") or "—" for a in (ali.get("timeline") or [])[-5:])
+        fields = [
+            (
+                "chr_f_might",
+                {
+                    "start": format_num(might.get("start")),
+                    "end": format_num(might.get("end")),
+                    "gain": ("+" if (might.get("gain") or 0) >= 0 else "") + format_num(might.get("gain")),
+                    "peak": format_num(might.get("peak")),
+                    "peak_day": day(might.get("peakDay")),
+                    "best": format_num(might.get("bestDayGain")),
+                    "best_day": day(might.get("bestDay")),
+                    "r1": ranking.get("first", "?"),
+                    "r2": ranking.get("last", "?"),
+                    "rb": ranking.get("best", "?"),
+                    "pct": might.get("higherThanPct", "?"),
+                },
+            ),
+            (
+                "chr_f_loot",
+                {
+                    "total": format_num(loot.get("total")),
+                    "weeks": loot.get("weeksLooted", 0),
+                    "best": format_num(loot.get("bestWeek")),
+                    "best_day": day(loot.get("bestWeekStart")),
+                    "pct": loot.get("higherThanPct", "?"),
+                },
+            ),
+            (
+                "chr_f_events",
+                {
+                    "runs": events.get("runs", 0),
+                    "best": events.get("bestRank", "?"),
+                    "podiums": events.get("podiums", 0),
+                    "fav": fav.replace("_", " ").title() or "—",
+                    "fav_runs": ((events.get("perEvent") or {}).get(fav) or {}).get("runs", 0),
+                    "pct": events.get("higherThanPct", "?"),
+                },
+            ),
+            (
+                "chr_f_glory",
+                {
+                    "highest": format_num(glory.get("highest")),
+                    "rank": (glory.get("best") or {}).get("rank", "?"),
+                    "of": (glory.get("best") or {}).get("of", "?"),
+                    "pct": glory.get("higherThanPct", "?"),
+                },
+            ),
+            (
+                "chr_f_rhythm",
+                {
+                    "days": rhythm.get("activeDays", 0),
+                    "streak": rhythm.get("longestStreak", 0),
+                    "night": round((rhythm.get("nightShare") or 0) * 100),
+                    "pct": rhythm.get("higherThanPct", "?"),
+                },
+            ),
+            (
+                "chr_f_alliance",
+                {
+                    "name": ali.get("name") or "—",
+                    "days": ali.get("daysUnderCurrent", 0),
+                    "changes": ali.get("changes", 0),
+                    "path": parcours or "—",
+                },
+            ),
+        ]
+        if rival.get("name"):
+            fields.append(
+                (
+                    "chr_f_rival",
+                    {
+                        "name": rival["name"],
+                        "alli": rival.get("allianceName") or "—",
+                        "might": format_num(rival.get("might")),
+                        "loot": format_num(rival.get("loot")),
+                        "events": rival.get("events", 0),
+                    },
+                )
+            )
+
+        tracker_url = build_ggetracker_url(f"/chronicle/{year}/{p_id}", campaign="player_chronicle")
+        embed = discord.Embed(
+            title=t(langue, "chr_title", j=p.get("name", player), y=year, defaut=f"📜 {year} Chronicle of {player}"),
+            description=t(
+                langue,
+                "chr_desc",
+                hours=f"{p.get('hours', 0):,}".replace(",", " "),
+                first=day(p.get("firstDay")),
+                persona=(p.get("persona") or "—").replace("-", " ").title(),
+                defaut="{e_time} **{hours} h** tracked since {first} · Profile: **{persona}**",
+            ),
+            color=discord.Color.dark_gold(),
+            url=tracker_url,
+        )
+        for key, values in fields:
+            name, _, value = t(langue, key, **values).partition("\n")  # first line = field title
+            embed.add_field(name=name, value=value or "—", inline=True)
+        embed.set_image(url=f"https://api.gge-tracker.com/api/v1/assets/og/chronicle/{year}/{p_id}.jpg")
+        await setup_embed_footer(embed, interaction, langue)
+        await interaction.followup.send(embed=embed, view=GgeTrackerLinkView(tracker_url))
 
     @player_group.command(
         name="compare", description="Responsive comparative analysis and calculation of the hazard index"

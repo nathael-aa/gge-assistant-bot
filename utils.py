@@ -569,6 +569,15 @@ def format_num(n):
         return "0"
 
 
+def division_arrow(ali: dict) -> str:
+    """Trend + badge of the division the alliance's rank leads to at the end of the event (GT, Rift Raid)."""
+    proj, div = ali.get("projected_division"), ali.get("division")
+    if proj is None or div is None or proj == div:
+        return ""
+    trend = emo("e_chart_up", "📈") if proj > div else emo("e_chart_down", "📉")
+    return f" {trend} {emo(f'e_division{proj}', '🏅')}"
+
+
 # ========================================
 # TIMESTAMP DISCORD
 # ========================================
@@ -1446,6 +1455,12 @@ def radar_key(serveur: str, target_id) -> str:
 def radar_target_id(key) -> str:
     """GGE id of a radar entry (also accepts legacy keys, which are the bare id)."""
     return str(key).rpartition(":")[2]
+
+
+def gge_id(value) -> str | None:
+    """Numeric GGE id as a string, else None (`/alliances/name` answers 200 `{"error": ...}` for an unknown name)."""
+    s = str(value)
+    return s if s.isascii() and s.isdigit() else None
 
 
 def migrate_radar_keys(data: dict) -> bool:

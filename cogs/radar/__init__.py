@@ -13,6 +13,7 @@ from utils import (
     get_api_headers,
     get_guild_config,
     get_server_config,
+    gge_id,
     joueur_autocomplete,
     load_surveillance_async,
     prompt_vote_if_lucky,
@@ -294,7 +295,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 if r.status == 200:
                     search_data = await r.json()
                     cible = search_data[0] if isinstance(search_data, list) and search_data else search_data
-                    a_id = str(cible.get("alliance_id") or cible.get("id"))
+                    a_id = gge_id(cible.get("alliance_id") or cible.get("id"))
                     a_name_real = cible.get("alliance_name", alliance_name)
 
             if a_id:
@@ -708,7 +709,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 if r.status == 200:
                     search_data = await r.json()
                     cible = search_data[0] if isinstance(search_data, list) and search_data else search_data
-                    a_id = str(cible.get("alliance_id") or cible.get("id"))
+                    a_id = gge_id(cible.get("alliance_id") or cible.get("id"))
                     a_name_real = cible.get("alliance_name", alliance_name)
 
             if a_id:

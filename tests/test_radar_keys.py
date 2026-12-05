@@ -1,4 +1,13 @@
-from utils import migrate_radar_keys, radar_key, radar_target_id
+from utils import gge_id, migrate_radar_keys, radar_key, radar_target_id
+
+
+def test_gge_id_keeps_only_numeric_ids():
+    assert gge_id(152108010) == "152108010"
+    assert gge_id("152108010") == "152108010"
+    # `/alliances/name` answers 200 `{"error": ...}` for an unknown name: `.get("alliance_id")` is None.
+    for bad in (None, "None", "", "FirstGuard", "12a", "١٢"):
+        assert gge_id(bad) is None
+    assert gge_id(radar_target_id("DE1:None")) is None
 
 
 def test_key_round_trip_and_legacy_ids():

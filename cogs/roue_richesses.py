@@ -208,6 +208,7 @@ class RoueRichessesCog(commands.Cog):
                 data = await r.json()
                 all_events = data.get("events", [])
                 total_pages = data.get("pagination", {}).get("total_pages", 1)
+                quartiles = (data.get("stats") or {}).get("top10_score_quartiles") or []
 
             if total_pages > 1:
                 tasks_list = [
@@ -245,9 +246,20 @@ class RoueRichessesCog(commands.Cog):
                     f"⚖️ **Moyenne :** {moy_tickets:,} {{e_woa_points}} / {moy_parts:,} {{e_members}}"
                 ),
             ).replace(",", " ")
+            if len(quartiles) == 3:
+                q1, med, q3 = (f"{int(q):,}".replace(",", " ") for q in quartiles)
+                stats_globales += "\n" + t(
+                    langue,
+                    "ev_woa_bilan_top10",
+                    q1=q1,
+                    med=med,
+                    q3=q3,
+                    defaut=f"{{e_podium}} **Seuil du top 10 (médiane) :** {med} {{e_woa_points}} (Q1 {q1} – Q3 {q3})",
+                )
 
             e_players = emo("e_players")
             e_woa_points = emo("e_woa_points")
+            e_top1, e_top10 = emo("e_medal_gold", "🥇"), emo("e_podium", "🔟")
 
             lignes, j_vus = [], set()
             for ev in all_events:
@@ -261,11 +273,21 @@ class RoueRichessesCog(commands.Cog):
                 parts = f"{int(ev.get('participants', 0)):,}".replace(",", " ")
                 tix = f"{int(ev.get('total_tickets', 0)):,}".replace(",", " ")
 
-                lignes.append(f"📅 **{d_str}** │ {e_players} {parts} │ {e_woa_points} **{tix}**")
+                ligne = f"📅 **{d_str}** │ {e_players} {parts} │ {e_woa_points} **{tix}**"
+                if ev.get("top10_score") is not None:
+                    top1 = f"{int(ev.get('top1_score') or 0):,}".replace(",", " ")
+                    top10 = f"{int(ev['top10_score']):,}".replace(",", " ")
+                    ligne += f" │ {e_top1} {top1} │ {e_top10} {top10}"
+                lignes.append(ligne)
 
             title = t(langue, "ev_woa_bilan_title", defaut="{e_woaicon} Bilan Économique : Roue d'Abondance")
             glob = t(langue, "ev_woa_bilan_global", defaut="**{e_icon_world} Statistiques Globales**")
             det = t(langue, "ev_woa_bilan_detail", defaut="**📜 Détail des 31 dernières éditions**")
+            det += "\n" + t(
+                langue,
+                "ev_woa_bilan_legend",
+                defaut="*{e_players} participants · {e_woa_points} tickets · {e_medal_gold} 1st place score · {e_podium} 10th place score*",
+            )
 
             embeds = []
             for i in range(0, len(lignes), 15):

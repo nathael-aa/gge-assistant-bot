@@ -12,6 +12,7 @@ from utils import (
     add_ggetracker_button,
     alliance_autocomplete,
     build_ggetracker_url,
+    division_arrow,
     get_api_headers,
     get_server_config,
     setup_embed_footer,
@@ -227,9 +228,9 @@ class FailleCog(commands.Cog):
                 nom = ali.get("alliance_name", "Unknown")
 
                 if highlight_ali and nom.lower() == highlight_ali.lower():
-                    lignes.append(f"**#{rank} __{nom}__** 🎯 - *{score} pts*")
+                    lignes.append(f"**#{rank} __{nom}__** 🎯 - *{score} pts*{division_arrow(ali)}")
                 else:
-                    lignes.append(f"**#{rank}** {nom} - *{score} pts*")
+                    lignes.append(f"**#{rank}** {nom} - *{score} pts*{division_arrow(ali)}")
 
             embed.description += "\n".join(lignes)
             await setup_embed_footer(embed, interaction, langue)

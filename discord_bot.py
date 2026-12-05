@@ -352,6 +352,7 @@ class GGEAssistantBot(commands.Bot):
             "cogs.grand_tournoi",
             "cogs.iles_orageuses",
             "cogs.joueurs",
+            "cogs.kingdoms_league",
             "cogs.offres",
             "cogs.radar",
             "cogs.roue_richesses",

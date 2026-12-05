@@ -17,6 +17,7 @@ from utils import (
     format_num,
     get_api_headers,
     get_discord_timestamp,
+    gge_id,
     load_surveillance_async,
     radar_target_id,
     save_surveillance_async,
@@ -25,6 +26,9 @@ from utils import (
 )
 
 logger = logging.getLogger("GGE_Bot")
+
+# Radar alliance keys already reported as unusable: the loop runs every 20 s, warn once per process.
+_bad_alliance_keys: set[str] = set()
 
 
 def _fmt_net_err(exc: Exception) -> str:
@@ -233,6 +237,15 @@ class RadarSpyMixin:
 
             targets_by_server = {}
             for a_id, a_info in alliances_trackees.items():
+                if not gge_id(radar_target_id(a_id)):
+                    # Kept in surveillance.json so subscribers can still remove it; `/alliances/id/` would 400.
+                    if a_id not in _bad_alliance_keys:
+                        _bad_alliance_keys.add(a_id)
+                        logger.warning(
+                            f"⚠️ [Radar Spy] Alliance « {a_info.get('name')} » ({a_id}) ignorée : id non numérique. "
+                            f"Abonnés : {len(a_info.get('abonnes', {}))} MP, {len(a_info.get('guild_abonnes', {}))} serveur(s)."
+                        )
+                    continue
                 srv = a_info.get("serveur", "E4K_FR1").upper()
                 if srv not in targets_by_server:
                     targets_by_server[srv] = {"alliances": [], "players": []}
@@ -914,82 +927,92 @@ class RadarSpyMixin:
                     except Exception as e:
                         logger.error(f"❌ [Radar Spy] Erreur Bulk Players ({serveur}) : {_fmt_net_err(e)}")
 
-                try:
-                    url_movements = (
-                        "https://api.gge-tracker.com/api/v1/server/movements?page=1&castleType=1&movementType=3"
-                    )
-                    r = await session.get(url_movements, headers=headers, timeout=8)
+                # Relocations of the watched players, by id, from /changes. Page 1 of /server/movements only held
+                # the last 10 moves of the whole server and was matched by name, so a renamed player was lost.
+                # One malformed id (not digits + 3-digit server code) answers 400 for the whole batch
+                watched = {
+                    p_id: info
+                    for p_id, info in tracked_players
+                    if (info.get("abonnes") or info.get("guild_abonnes")) and p_id.isdigit() and len(p_id) > 3
+                }
+                watched_ids = list(watched)
+                for i in range(0, len(watched_ids), 200):  # /changes takes up to 200 player ids per call
                     try:
-                        if r.status == 200:
-                            data_mouv = await r.json()
-                            movements = data_mouv.get("movements", [])
+                        # shortcut: no cursor kept, the API's default window is the last 24 h and last_pos
+                        # dedups; a radar stopped for more than 24 h skips older moves (stale alerts anyway).
+                        params = {
+                            "types": "castle_movement",
+                            "player_ids": ",".join(watched_ids[i : i + 200]),
+                            "limit": 1000,
+                        }
+                        r = await session.get(
+                            "https://api.gge-tracker.com/api/v1/changes", headers=headers, params=params, timeout=8
+                        )
+                        try:
+                            if r.status == 200:
+                                for m in (await r.json()).get("changes", []):
+                                    p_id = str(m.get("player_id"))
+                                    info = watched.get(p_id)
+                                    if (
+                                        not info
+                                        or m.get("castle_type") != 1
+                                        or m.get("movement_type") != "move"
+                                        or m.get("occurred_at", "") <= info.get("last_pos", "")
+                                    ):
+                                        continue
 
-                            for m in movements:
-                                m_name = m.get("player_name")
+                                    m_name = info.get("name", "")
+                                    moved_at = m["occurred_at"]
+                                    player_url = build_ggetracker_url(f"/player/{p_id}", campaign="radar_alert_player")
+                                    old_pos, new_pos = m.get("position_old") or {}, m.get("position_new") or {}
+                                    x_old, y_old = old_pos.get("x"), old_pos.get("y")
+                                    x_new, y_new = new_pos.get("x"), new_pos.get("y")
 
-                                for p_id, info in tracked_players:
-                                    if info["name"] == m_name and m["created_at"] > info["last_pos"]:
-                                        abonnes = info.get("abonnes", {})
-                                        guild_abonnes = info.get("guild_abonnes", {})
-
-                                        if not abonnes and not guild_abonnes:
-                                            continue
-
-                                        player_url = build_ggetracker_url(
-                                            f"/player/{p_id}", campaign="radar_alert_player"
+                                    embeds_locales = {}
+                                    for lg in SUPPORTED_LANGS:
+                                        embed = discord.Embed(
+                                            title=t(
+                                                lg, "rad_spy_p_pos_title", defaut=f"{e_warning} ALERTE DÉMÉNAGEMENT"
+                                            ),
+                                            color=discord.Color.dark_purple(),
+                                            url=player_url,
                                         )
-                                        x_old, y_old, x_new, y_new = (
-                                            m.get("position_x_old"),
-                                            m.get("position_y_old"),
-                                            m.get("position_x_new"),
-                                            m.get("position_y_new"),
+                                        embed.add_field(
+                                            name=t(lg, "prof_col_target", defaut="Cible"),
+                                            value=t(
+                                                lg,
+                                                "rad_spy_p_pos_f",
+                                                j=m_name,
+                                                xo=x_old,
+                                                yo=y_old,
+                                                xn=x_new,
+                                                yn=y_new,
+                                                time=get_discord_timestamp(moved_at, "R", lg),
+                                                defaut=f"**{m_name}**\n`{x_old}:{y_old}` ➔ `{x_new}:{y_new}`\n{e_time} *Fait {get_discord_timestamp(moved_at, 'R', lg)}*",
+                                            ),
                                         )
+                                        embeds_locales[lg] = embed
 
-                                        embeds_locales = {}
-                                        for lg in SUPPORTED_LANGS:
-                                            embed = discord.Embed(
-                                                title=t(
-                                                    lg, "rad_spy_p_pos_title", defaut=f"{e_warning} ALERTE DÉMÉNAGEMENT"
-                                                ),
-                                                color=discord.Color.dark_purple(),
-                                                url=player_url,
-                                            )
-                                            embed.add_field(
-                                                name=t(lg, "prof_col_target", defaut="Cible"),
-                                                value=t(
-                                                    lg,
-                                                    "rad_spy_p_pos_f",
-                                                    j=m_name,
-                                                    xo=x_old,
-                                                    yo=y_old,
-                                                    xn=x_new,
-                                                    yn=y_new,
-                                                    time=get_discord_timestamp(m["created_at"], "R", lg),
-                                                    defaut=f"**{m_name}**\n`{x_old}:{y_old}` ➔ `{x_new}:{y_new}`\n{e_time} *Fait {get_discord_timestamp(m['created_at'], 'R', lg)}*",
-                                                ),
-                                            )
-                                            embeds_locales[lg] = embed
-
-                                        await self.envoyer_alerte_privee(
-                                            abonnes,
-                                            "position",
-                                            embeds_locales,
-                                            users_lang,
-                                            target_name=info.get("name", ""),
-                                            target_id=str(p_id),
-                                            gge_server=serveur,
-                                        )
-                                        await self.envoyer_alerte_serveur(
-                                            guild_configs, guild_abonnes, "position", embeds_locales
-                                        )
-                                        info["last_pos"] = m["created_at"]
-                                        changes_detected = True
-                    finally:
-                        r.close()
-                except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                    logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Global Movements ({serveur}) : {_fmt_net_err(e)}")
-                except Exception as e:
-                    logger.error(f"❌ [Radar Spy] Erreur Global Movements ({serveur}) : {_fmt_net_err(e)}")
+                                    await self.envoyer_alerte_privee(
+                                        info.get("abonnes", {}),
+                                        "position",
+                                        embeds_locales,
+                                        users_lang,
+                                        target_name=m_name,
+                                        target_id=p_id,
+                                        gge_server=serveur,
+                                    )
+                                    await self.envoyer_alerte_serveur(
+                                        guild_configs, info.get("guild_abonnes", {}), "position", embeds_locales
+                                    )
+                                    info["last_pos"] = moved_at
+                                    changes_detected = True
+                        finally:
+                            r.close()
+                    except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
+                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Changes ({serveur}) : {_fmt_net_err(e)}")
+                    except Exception as e:
+                        logger.error(f"❌ [Radar Spy] Erreur Changes ({serveur}) : {_fmt_net_err(e)}")
 
             if changes_detected or self.users_to_purge or self.guilds_to_purge:
                 # Re-read: users may have (un)subscribed while this loop was fetching. Copy back only
