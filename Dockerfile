@@ -1,6 +1,8 @@
 FROM python:3.11-slim
 
 # === CORRECTION DES VULNÉRABILITÉS TRIVY ===
+# La CI passe la date du jour : sans elle, le cache rejouait un vieil upgrade (OpenSSL 3.5.9 alors que la 3.5.10 corrigeait 2 CVE).
+ARG APT_UPGRADE_DATE=local
 # hadolint ignore=DL3005
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && apt-get clean \

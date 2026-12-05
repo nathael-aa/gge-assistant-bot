@@ -81,6 +81,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      # Change chaque jour : le cache ne peut pas garder un apt-get upgrade périmé (voir Dockerfile)
+      - name: Daily key for OS security updates
+        id: apt
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       # 1. On compile l'image en local uniquement pour Trivy
       - name: Build image for scan
         uses: docker/build-push-action@v7
@@ -88,6 +93,7 @@ jobs:
           context: .
           load: true
           tags: discord-bot:ci
+          build-args: APT_UPGRADE_DATE=${{ steps.apt.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -131,6 +137,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: APT_UPGRADE_DATE=${{ steps.apt.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
