@@ -81,6 +81,7 @@
 │   ├── grand_tournoi.py
 │   ├── iles_orageuses.py
 │   ├── joueurs.py
+│   ├── kingdoms_league.py
 │   ├── offres.py
 │   ├── roue_richesses.py
 │   └── scan_serveurs.py
@@ -110,6 +111,7 @@
 │   ├── test_calendar_year.py
 │   ├── test_catalog_diff.py
 │   ├── test_emojis_sync.py
+│   ├── test_ggetracker_v26.py
 │   ├── test_guild_config.py
 │   ├── test_hub_retitled.py
 │   ├── test_maintenance_alerts.py
@@ -117,6 +119,7 @@
 │   ├── test_radar_keys.py
 │   ├── test_registry_sync.py
 │   ├── test_rival_alert.py
+│   ├── test_scan_partial.py
 │   ├── test_scan_save.py
 │   └── test_storm_active_alerts.py
 ├── Dockerfile
@@ -131,7 +134,7 @@
 ├── ruff.toml
 └── utils.py
 
-14 directories, 64 files
+14 directories, 67 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
