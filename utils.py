@@ -18,7 +18,7 @@ import observability as obs
 from emojis import DICT_EMOJIS, emo
 
 logger = logging.getLogger("GGE_Bot")
-BOT_VERSION = "GGE Assistant • Version 1.4.6"
+BOT_VERSION = "GGE Assistant • Version 1.4.7"
 
 # ========================================
 # ⚙️ GESTION DES CHEMINS & DOSSIER
