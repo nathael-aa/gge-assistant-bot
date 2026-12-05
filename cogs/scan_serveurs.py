@@ -172,24 +172,27 @@ class ScanServeursCog(commands.Cog):
         while True:
             res = await self.fetch_export_page(session, server, cursor, obs_stats=obs_stats)
 
-            if not res or not res.get("players"):
-                if pages_count == 0:
-                    logger.error(
-                        f"❌ [Scanner] Aucun joueur trouvé ou erreur fatale pour {server} dès la première page."
-                    )
-                    obs.record_scan_run(
-                        gge_server=server,
-                        status="failed",
-                        started_at=debut_scan,
-                        kind=self._scan_kind,
-                        server_index=index_actuel,
-                        servers_total=total_serveurs,
-                        error_message="Erreur fatale sur la première page",
-                        **obs_stats,
-                    )
-                    return None
-                else:
-                    logger.warning(f"⚠️ [Scanner] Scan partiel pour {server} (Interrompu à la page {pages_count + 1}).")
+            # Un scan partiel n'est jamais enregistré : il écraserait le dernier scan complet.
+            if res is None or (pages_count == 0 and not res.get("players")):
+                error = (
+                    "Erreur fatale sur la première page"
+                    if pages_count == 0
+                    else f"Page {pages_count + 1} en échec, scan partiel abandonné"
+                )
+                logger.error(f"❌ [Scanner] {server} : {error}.")
+                obs.record_scan_run(
+                    gge_server=server,
+                    status="failed",
+                    started_at=debut_scan,
+                    kind=self._scan_kind,
+                    server_index=index_actuel,
+                    servers_total=total_serveurs,
+                    error_message=error,
+                    pages_total=pages_count,
+                    **obs_stats,
+                )
+                return None
+            if not res.get("players"):
                 break
 
             parse_players(res)
@@ -213,7 +216,7 @@ class ScanServeursCog(commands.Cog):
         alliances_uniques = {p["alliance"] for p in all_players.values() if p.get("alliance") != "Sans alliance"}
         obs.record_scan_run(
             gge_server=server,
-            status="success" if not obs_stats["pages_failed"] else "partial",
+            status="success",
             started_at=debut_scan,
             kind=self._scan_kind,
             server_index=index_actuel,
