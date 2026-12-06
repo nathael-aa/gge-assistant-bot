@@ -41,6 +41,7 @@ MAIN_CASTLE, OUTPOST = 1, 4  # castle_type values of the API
 
 PAGE_SIZE = 100  # players per /players page (API maximum)
 MAX_PAGES = 6  # pages read for one search
+OUTPOST_MAX_PAGES = 50  # outposts search reads every castle holder (about 4,300 on a big server)
 ENOUGH_CANDIDATES = 60  # stop reading pages once this many players pass every filter
 SHOWN_TARGETS = 10
 PLACES_SHOWN = 4  # outposts / other-kingdom castles listed under a target
@@ -132,6 +133,14 @@ def main_castle_of(castles):
 def castle_distance(a, b) -> float:
     """Straight-line distance between two map positions, rounded like the API does."""
     return round(math.hypot(a[0] - b[0], a[1] - b[1]), 1)
+
+
+async def read_every_page(load_page, total_items, limit):
+    """Rows of every page of a list, read together: `load_page(n)` gives page n (1-based), and `total_items()` the
+    size of the list once page 1 has been read. At most `limit` pages."""
+    first = await load_page(1)
+    last = min(math.ceil(total_items() / PAGE_SIZE), limit)
+    return [first, *await asyncio.gather(*(load_page(n) for n in range(2, last + 1)))]
 
 
 def level_param(limit: int) -> str:
@@ -413,7 +422,6 @@ class TargetWizard(GuardedView):
             "show_doves": False,
             "only_with_alliance": False,
             "excluded_alliances": "",
-            "activity_filter": "all",
             "target_type": "main",
         }
         self.step = 1
@@ -442,8 +450,6 @@ class TargetWizard(GuardedView):
         e_keyboard = emo("e_keyboard")
         e_dove = emo("e_std_dove")
         e_alli = emo("e_alliance")
-        e_green = emo("e_std_green_circle")
-        e_sleep = emo("e_sleepy")
         e_prohib = emo("e_std_prohibited")
         e_ignore = "♾️"
 
@@ -617,17 +623,6 @@ class TargetWizard(GuardedView):
             ]
             self.add_item(CycleButton("left_alliance_days", self, left_states))
 
-            lbl_all = t(self.langue, "wizard_btn_act_all", defaut="Active & Ruins")
-            lbl_act = t(self.langue, "wizard_btn_act_on", defaut="Active Players (Only)")
-            lbl_inact = t(self.langue, "wizard_btn_act_off", defaut="Ruins (Only)")
-
-            activity_states = [
-                {"label": lbl_all, "value": "all", "style": discord.ButtonStyle.primary, "emoji": e_ignore},
-                {"label": lbl_act, "value": "active", "style": discord.ButtonStyle.success, "emoji": e_green},
-                {"label": lbl_inact, "value": "inactive", "style": discord.ButtonStyle.secondary, "emoji": e_sleep},
-            ]
-            self.add_item(CycleButton("activity_filter", self, activity_states, row=1))
-
             type_states = [
                 {
                     "label": t(self.langue, "wizard_btn_type", kind=self.type_label(kind), defaut=f"Target: {kind}"),
@@ -735,14 +730,6 @@ class TargetWizard(GuardedView):
         txt_alli = txt_yes if self.config.get("only_with_alliance") else txt_no
         txt_excl = self.config.get("excluded_alliances", "") or t(self.langue, "wizard_val_none", defaut="None")
 
-        act = self.config.get("activity_filter", "all")
-        if act == "active":
-            txt_act = t(self.langue, "wizard_val_act", defaut="{e_std_green_circle} Active only")
-        elif act == "inactive":
-            txt_act = t(self.langue, "wizard_val_inact", defaut="{e_std_sleeping_face} Ruins only")
-        else:
-            txt_act = t(self.langue, "wizard_val_all", defaut="♾️ Active & Ruins")
-
         l_lvl = t(self.langue, "wizard_lbl_lvl", defaut="Levels")
         l_pp = t(self.langue, "wizard_lbl_pp", defaut="Might")
         l_dist = t(self.langue, "wizard_lbl_dist", defaut="Distance")
@@ -765,7 +752,6 @@ class TargetWizard(GuardedView):
 
         l_col = t(self.langue, "wizard_lbl_dove", defaut="Include Doves")
         l_for = t(self.langue, "wizard_lbl_for", defaut="Force Alliance")
-        l_act = t(self.langue, "wizard_lbl_act", defaut="Activity")
         l_excl = t(self.langue, "wizard_lbl_excl", defaut="Exclusions")
         l_left = t(self.langue, "wizard_lbl_left", defaut="Left an alliance")
         left_days = self.config.get("left_alliance_days", -1)
@@ -778,7 +764,7 @@ class TargetWizard(GuardedView):
 
         f3_val = (
             f"**{l_type}** : {txt_type}\n**{l_col}** : {txt_doves}\n**{l_for}** : {txt_alli}\n"
-            f"**{l_act}** : {txt_act}\n**{l_left}** : {txt_left}\n**{l_excl}** : {txt_excl}"
+            f"**{l_left}** : {txt_left}\n**{l_excl}** : {txt_excl}"
         )
 
         t1 = t(self.langue, "wizard_t1", defaut="{e_std_bullseye} Core Criteria")
@@ -1126,14 +1112,6 @@ class CibleCog(commands.Cog):
         if user_rules.get("left_alliance_days", -1) != -1:
             params["leftAllianceDays"] = user_rules["left_alliance_days"]
 
-        # GGE-Tracker's docs have inactiveFilter backwards (confirmed by its author, 2026-12-06): 1 = the player has
-        # a castle on the map (active), 0 = none (ruins). The API is right, the doc is wrong: keep this mapping.
-        act_filter = user_rules.get("activity_filter", "all")
-        if act_filter == "active":
-            params["inactiveFilter"] = 1
-        elif act_filter == "inactive":
-            params["inactiveFilter"] = 0
-
         for bound in ("min", "max"):
             if config[f"lvl_{bound}"] != -1:
                 params[f"{bound}Level"] = level_param(config[f"lvl_{bound}"])
@@ -1150,6 +1128,7 @@ class CibleCog(commands.Cog):
             try:
                 async with session_active.get(f"{API}/players?{query}", headers=headers, timeout=10) as r:
                     if r.status != 200:
+                        logger.warning(f"⚠️ [Cible] /players page {page} : HTTP {r.status}")
                         return []
                     data = await r.json()
             except Exception as e:
@@ -1160,7 +1139,17 @@ class CibleCog(commands.Cog):
             total_items = int((data.get("pagination") or {}).get("total_items_count") or total_items)
             return data.get("players") or []
 
-        if mode == "worlds":
+        final_targets = []
+        pages = ()  # pages read one after the other below, until enough targets are found
+        if mode == "outposts":
+            # An outpost can be anywhere: the order of the main castles' distances says nothing about it. So read
+            # every player who holds a castle and measure each of his outposts from the searcher.
+            # inactiveFilter is backwards in GGE-Tracker's docs (its author confirmed, 2026-12-06): 1 = the player has a
+            # castle on the map, 0 = none. The API is right, the doc is wrong.
+            params["inactiveFilter"] = 1
+            for players in await read_every_page(load_page, lambda: total_items, OUTPOST_MAX_PAGES):
+                final_targets += [target for p in players if (target := build_target(p, ctx))]
+        elif mode == "worlds":
             # Other kingdoms have no distance order: a random sample of the players who hold castles.
             await load_page(1, size=1)
             holders_pages = math.ceil(len(table.by_player) / PAGE_SIZE)
@@ -1180,7 +1169,6 @@ class CibleCog(commands.Cog):
                 first_page = await first_index_at_distance(distance_at, known, config["dist_min"]) // PAGE_SIZE + 1
             pages = range(first_page, first_page + MAX_PAGES)
 
-        final_targets = []
         for page in pages:
             players = await load_page(page)
             if not players:

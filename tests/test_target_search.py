@@ -15,6 +15,7 @@ from cogs.cible import (
     level_param,
     main_castle_of,
     parse_castle_rows,
+    read_every_page,
 )
 
 NO_LIMITS = {f"{k}_{b}": -1 for k in ("lvl", "pp", "dist", "honor", "glory", "loot") for b in ("min", "max")}
@@ -189,6 +190,24 @@ def test_first_index_at_distance_binary_search():
     assert asyncio.run(run(0.5)) == 0
     assert asyncio.run(run(12.5)) == 5  # past the last distance: the rows with no distance
     assert asyncio.run(run(5.0, size=2)) == 2  # bound smaller than the list: stops at the bound
+
+
+def test_read_every_page_reads_the_whole_list_up_to_the_limit():
+    total = 250  # 3 pages of 100
+
+    def pages(limit):
+        asked = []
+
+        async def load_page(n):
+            asked.append(n)
+            return [n]
+
+        return asyncio.run(read_every_page(load_page, lambda: total, limit)), sorted(asked)
+
+    assert pages(50) == ([[1], [2], [3]], [1, 2, 3])
+    assert pages(2) == ([[1], [2]], [1, 2])  # capped
+    total = 0
+    assert pages(50) == ([[1]], [1])  # nothing to read after the first page
 
 
 def test_level_param_uses_the_api_level_slash_legendary_syntax():
