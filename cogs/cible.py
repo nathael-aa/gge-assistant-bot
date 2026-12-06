@@ -1,9 +1,11 @@
 import asyncio
+import json
 import logging
 import math
 import random
 import time
 import urllib.parse
+from dataclasses import dataclass
 from datetime import datetime
 
 import discord
@@ -21,6 +23,7 @@ from utils import (
     get_api_headers,
     get_server_config,
     joueur_autocomplete,
+    neutralize,
     prompt_vote_if_lucky,
     setup_embed_footer,
     t,
@@ -28,7 +31,216 @@ from utils import (
 
 logger = logging.getLogger("GGE_Bot")
 
+API = "https://api.gge-tracker.com/api/v1"
+
 RERUN_COOLDOWN = 20.0  # seconds between two "Rerun scan" clicks of the same user
+
+# What a search looks for: the player's main castle, his outposts, or his castles in the other kingdoms.
+TARGET_TYPES = ("main", "outposts", "worlds")
+MAIN_CASTLE, OUTPOST = 1, 4  # castle_type values of the API
+
+PAGE_SIZE = 100  # players per /players page (API maximum)
+MAX_PAGES = 6  # pages read for one search
+ENOUGH_CANDIDATES = 60  # stop reading pages once this many players pass every filter
+SHOWN_TARGETS = 10
+PLACES_SHOWN = 4  # outposts / other-kingdom castles listed under a target
+
+# Alliances whose name announces a rest / mourning / hospital period get a warning on the target.
+WALL_WORDS = ("repos", "deuil", "hospitalisé", "rest", "hospital", "mourning", "ruhe", "krankenhaus")
+
+# Castle table: every castle of a server (/export/castles, ~80 000 rows and ~20 MB on a big server).
+CASTLE_TABLE_TTL = 3600  # older than this it is still served, and refreshed in the background
+CASTLE_TABLE_RETRY = 300  # seconds before trying again after a failed refresh
+CASTLE_TABLE_FULL_REFRESH = 6 * 3600  # re-download even if the ETag says "unchanged"
+CASTLE_TABLE_MAX_SERVERS = 3  # tables kept in memory, least recently used dropped first
+CASTLE_EXPORT_MAX_PAGES = 100  # safety net on the pagination loop
+
+
+def parse_castle_rows(body: bytes) -> list[tuple]:
+    """ndjson page of /export/castles -> (player_id, name, kingdom, x, y, type); malformed lines are skipped."""
+    rows = []
+    for line in body.splitlines():
+        try:
+            c = json.loads(line)
+            rows.append(
+                (
+                    str(c["player_id"]),
+                    str(c.get("player_name") or ""),
+                    int(c["kingdom_id"]),
+                    int(c["position_x"]),
+                    int(c["position_y"]),
+                    int(c["castle_type"]),
+                )
+            )
+        except (ValueError, KeyError, TypeError):
+            continue
+    return rows
+
+
+async def download_castle_rows(session, headers, etag=None):
+    """Whole /export/castles of a server. Returns (rows, etag), or (None, etag) when `etag` is still current."""
+    rows, cursor, new_etag = [], None, None
+    for page in range(CASTLE_EXPORT_MAX_PAGES):
+        params = {"limit": 5000, "format": "ndjson"}
+        if cursor:
+            params["cursor"] = cursor
+        page_headers = {**headers, "If-None-Match": etag} if (page == 0 and etag) else headers
+        async with session.get(f"{API}/export/castles", headers=page_headers, params=params, timeout=60) as r:
+            if r.status == 304:
+                return None, etag
+            if r.status != 200:
+                raise RuntimeError(f"/export/castles : HTTP {r.status}")
+            if page == 0:
+                new_etag = r.headers.get("ETag")
+            body = await r.read()
+            cursor = r.headers.get("X-Next-Cursor")
+            more = r.headers.get("X-Has-More", "").lower() == "true"
+        # In a thread, line by line: the event loop keeps its turns while ~4 MB of JSON is parsed.
+        rows.extend(await asyncio.to_thread(parse_castle_rows, body))
+        if not (more and cursor):
+            return rows, new_etag
+    raise RuntimeError("/export/castles : too many pages")
+
+
+class CastleTable:
+    """Every castle of one server indexed by owner: player_id -> ((kingdom, x, y, type), ...)."""
+
+    __slots__ = ("by_player", "by_name", "etag", "fetched_at", "full_at", "used_at")
+
+    def __init__(self, rows, etag, now):
+        acc: dict[str, list] = {}
+        self.by_name: dict[str, str] = {}
+        for player_id, name, kingdom, x, y, ctype in rows:
+            acc.setdefault(player_id, []).append((kingdom, x, y, ctype))
+            self.by_name[name.lower()] = player_id
+        self.by_player = {pid: tuple(castles) for pid, castles in acc.items()}
+        self.etag = etag
+        self.fetched_at = self.full_at = self.used_at = now
+
+    def castles_of(self, player_id=None, name=None):
+        castles = self.by_player.get(str(player_id)) if player_id is not None else None
+        if castles is None and name:
+            castles = self.by_player.get(self.by_name.get(name.lower()))
+        return castles or ()
+
+
+def main_castle_of(castles):
+    """(x, y) of the main castle (Great Empire, type 1) among (kingdom, x, y, type) tuples, or None."""
+    return next(((x, y) for kingdom, x, y, ctype in castles if kingdom == 0 and ctype == MAIN_CASTLE), None)
+
+
+def castle_distance(a, b) -> float:
+    """Straight-line distance between two map positions, rounded like the API does."""
+    return round(math.hypot(a[0] - b[0], a[1] - b[1]), 1)
+
+
+def level_param(limit: int) -> str:
+    """Wizard level (1-70 classic, 71-1020 = 70 + legendary 1-950) in the API's `level/legendary` syntax:
+    `minLevel=70/900` is level 70 with legendary >= 900. Without the `/`, only the classic level is filtered."""
+    limit = min(limit, 1020)
+    return str(limit) if limit < 70 else f"70/{limit - 70}"
+
+
+async def first_index_at_distance(distance_at, size, minimum):
+    """Index of the first row, in a list sorted by distance (rows with no distance last), whose distance is
+    >= `minimum`; `size` if none. `distance_at(i)` returns the distance of row i or None. ~log2(size) calls."""
+    lo, hi = 0, size
+    while lo < hi:
+        mid = (lo + hi) // 2
+        d = await distance_at(mid)
+        if d is not None and d < minimum:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+def out_of_range(value, low, high) -> bool:
+    return (low != -1 and value < low) or (high != -1 and value > high)
+
+
+@dataclass
+class ScanContext:
+    config: dict  # the user's rules, -1 = no limit
+    mode: str  # one of TARGET_TYPES
+    attacker: str  # lower-case name of the player who searches
+    a_main: tuple  # (x, y) of his main castle
+    a_castles: dict  # his castles per kingdom: kingdom -> [(x, y), ...]
+    table: CastleTable | None
+    excluded: list  # lower-case names of the alliances to leave out
+
+
+def build_target(p: dict, ctx: ScanContext):
+    """One /players row -> the target to display, or None when it does not match the rules or has no castle to show.
+
+    places = [(kingdom, castle_type, x, y, distance or None)]: what the search is about, listed under the target."""
+    cfg = ctx.config
+    name = p.get("player_name") or p.get("name") or ""
+    if not name or name.lower() == ctx.attacker:
+        return None
+    alliance = str(p.get("alliance_name") or "")
+    if alliance.lower() in ctx.excluded:
+        return None
+
+    level, legendary = int(p.get("level") or 0), int(p.get("legendary_level") or 0)
+    might, honor = int(p.get("might_current") or 0), int(p.get("honor") or 0)
+    loot = int(p.get("loot_current") or 0)
+    glory = int(p.get("current_fame", p.get("highest_fame")) or 0)
+    for value, key in (
+        (level + legendary, "lvl"),
+        (might, "pp"),
+        (honor, "honor"),
+        (loot, "loot"),
+        (glory, "glory"),
+    ):
+        if out_of_range(value, cfg[f"{key}_min"], cfg[f"{key}_max"]):
+            return None
+
+    # Great Empire castles carried by the row: (x, y, type)
+    row_castles = [(int(c[0]), int(c[1]), int(c[2])) for c in (p.get("castles") or []) if len(c) >= 3]
+    dist = float(p.get("calculated_distance") or 0)  # main castle to main castle, computed by the API
+
+    if ctx.mode == "main":
+        if not dist or out_of_range(dist, cfg["dist_min"], cfg["dist_max"]):
+            return None
+        main = next(((x, y) for x, y, ctype in row_castles if ctype == MAIN_CASTLE), None)
+        if main is None and ctx.table:
+            main = main_castle_of(ctx.table.castles_of(p.get("player_id"), name))
+        places = [(0, MAIN_CASTLE, main[0], main[1], dist)] if main else []
+    elif ctx.mode == "outposts":
+        places = [
+            (0, OUTPOST, x, y, castle_distance(ctx.a_main, (x, y))) for x, y, ctype in row_castles if ctype == OUTPOST
+        ]
+        places = [c for c in places if not out_of_range(c[4], cfg["dist_min"], cfg["dist_max"])]
+        places.sort(key=lambda c: c[4])
+        dist = places[0][4] if places else 0
+    else:  # worlds: the distance limits are about the Great Empire, not about the other kingdoms' own maps
+        places = []
+        for kingdom, x, y, ctype in ctx.table.castles_of(p.get("player_id"), name) if ctx.table else ():
+            if kingdom == 0:
+                continue
+            mine = ctx.a_castles.get(kingdom)  # a distance only exists inside the same kingdom
+            d = min(castle_distance(m, (x, y)) for m in mine) if mine else None
+            places.append((kingdom, ctype, x, y, d))
+        places.sort(key=lambda c: (c[4] is None, c[4] or 0, c[0]))
+        dist = None
+
+    if not places and ctx.mode != "main":
+        return None
+    return {
+        "name": name,
+        "alliance": alliance,
+        "lvl": level,
+        "leg": legendary,
+        "pp": might,
+        "honor": honor,
+        "glory": glory,
+        "loot": loot,
+        "dist": dist,
+        "places": places[:PLACES_SHOWN],
+        "wall_warning": any(word in alliance.lower() for word in WALL_WORDS),
+        "peace_disabled_at": p.get("peace_disabled_at", "null"),
+    }
 
 
 # =======================================================
@@ -202,6 +414,7 @@ class TargetWizard(GuardedView):
             "only_with_alliance": False,
             "excluded_alliances": "",
             "activity_filter": "all",
+            "target_type": "main",
         }
         self.step = 1
 
@@ -415,6 +628,17 @@ class TargetWizard(GuardedView):
             ]
             self.add_item(CycleButton("activity_filter", self, activity_states, row=1))
 
+            type_states = [
+                {
+                    "label": t(self.langue, "wizard_btn_type", kind=self.type_label(kind), defaut=f"Target: {kind}"),
+                    "value": kind,
+                    "style": discord.ButtonStyle.primary if kind != "main" else discord.ButtonStyle.secondary,
+                    "emoji": emoji,
+                }
+                for kind, emoji in (("main", "🏰"), ("outposts", "⛺"), ("worlds", "🌍"))
+            ]
+            self.add_item(CycleButton("target_type", self, type_states, row=1))
+
             lbl_excl = t(self.langue, "wizard_btn_exclude", defaut="Alliances to exclude")
             btn_excl = discord.ui.Button(label=lbl_excl, style=discord.ButtonStyle.secondary, row=1, emoji=e_prohib)
 
@@ -471,6 +695,10 @@ class TargetWizard(GuardedView):
         else:
             await interaction.response.edit_message(content=None, embed=embed, view=self)
             self.message = interaction.message
+
+    def type_label(self, kind):
+        defaults = {"main": "Main castle", "outposts": "Outposts", "worlds": "Other worlds"}
+        return t(self.langue, f"wizard_val_type_{kind}", defaut=defaults.get(kind, kind))
 
     async def save_config(self, interaction: discord.Interaction = None):
         path_users = CONFIG_DIR / "target.json"
@@ -545,9 +773,12 @@ class TargetWizard(GuardedView):
         if left_days == -1:
             txt_left = "♾️"
 
+        l_type = t(self.langue, "wizard_lbl_type", defaut="Target type")
+        txt_type = self.type_label(self.config.get("target_type", "main"))
+
         f3_val = (
-            f"**{l_col}** : {txt_doves}\n**{l_for}** : {txt_alli}\n**{l_act}** : {txt_act}\n"
-            f"**{l_left}** : {txt_left}\n**{l_excl}** : {txt_excl}"
+            f"**{l_type}** : {txt_type}\n**{l_col}** : {txt_doves}\n**{l_for}** : {txt_alli}\n"
+            f"**{l_act}** : {txt_act}\n**{l_left}** : {txt_left}\n**{l_excl}** : {txt_excl}"
         )
 
         t1 = t(self.langue, "wizard_t1", defaut="{e_std_bullseye} Core Criteria")
@@ -655,6 +886,69 @@ class CibleCog(commands.Cog):
         self.bot = bot
         self.clr_cible = discord.Color.from_rgb(183, 0, 0)
         self._last_rerun: dict[int, float] = {}
+        self._castle_tables: dict[str, CastleTable] = {}
+        self._castle_locks: dict[str, asyncio.Lock] = {}
+        self._castle_retry_at: dict[str, float] = {}  # after a failed first download: no new try before this
+        self._castle_refreshing: set[str] = set()
+        self._background_tasks: set[asyncio.Task] = set()
+
+    async def cog_unload(self):
+        for task in self._background_tasks:
+            task.cancel()
+
+    def castle_table_cold(self, serveur):
+        return serveur not in self._castle_tables
+
+    async def get_castle_table(self, serveur, headers):
+        """Castle table of a server, or None when it cannot be downloaded.
+
+        An old table is served at once and refreshed in the background, so a search only waits for the first
+        download of a server since the bot started."""
+        table = self._castle_tables.get(serveur)
+        if table is None:
+            if time.monotonic() < self._castle_retry_at.get(serveur, 0):
+                return None
+            return await self._refresh_castle_table(serveur, headers)
+        table.used_at = time.monotonic()
+        if table.used_at - table.fetched_at > CASTLE_TABLE_TTL and serveur not in self._castle_refreshing:
+            self._castle_refreshing.add(serveur)
+            task = asyncio.create_task(self._refresh_castle_table(serveur, headers))
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
+        return table
+
+    async def _refresh_castle_table(self, serveur, headers):
+        lock = self._castle_locks.setdefault(serveur, asyncio.Lock())
+        try:
+            async with lock:  # ten searches on a cold server make one download
+                old = self._castle_tables.get(serveur)
+                now = time.monotonic()
+                if old and now - old.fetched_at <= CASTLE_TABLE_TTL:
+                    return old  # refreshed by whoever held the lock before
+                full = old is None or now - old.full_at > CASTLE_TABLE_FULL_REFRESH
+                try:
+                    rows, etag = await download_castle_rows(self.bot.session, headers, None if full else old.etag)
+                    if rows is None:  # 304: nothing changed since the last download
+                        old.fetched_at = time.monotonic()
+                        return old
+                    table = await asyncio.to_thread(CastleTable, rows, etag, time.monotonic())
+                except Exception as e:
+                    logger.error(f"❌ [Cible] Table des châteaux indisponible pour {serveur} : {e}")
+                    obs.record_error(source="command", scope="castle_table", exception=e, cog="cible")
+                    if old:  # keep serving the old table, try again in a few minutes
+                        old.fetched_at = now - CASTLE_TABLE_TTL + CASTLE_TABLE_RETRY
+                    else:
+                        self._castle_retry_at[serveur] = now + CASTLE_TABLE_RETRY
+                    return old
+                self._castle_tables[serveur] = table
+                while len(self._castle_tables) > CASTLE_TABLE_MAX_SERVERS:
+                    unused = min(
+                        (s for s in self._castle_tables if s != serveur), key=lambda s: self._castle_tables[s].used_at
+                    )
+                    del self._castle_tables[unused]
+                return table
+        finally:
+            self._castle_refreshing.discard(serveur)
 
     async def get_target_rules(self, user_id):
         data = await utils.load_json_async(CONFIG_DIR / "target.json", {}, "load_target_rules")
@@ -707,50 +1001,41 @@ class CibleCog(commands.Cog):
     ):
         langue, serveur = await get_server_config(interaction)
 
-        user_id = str(interaction.user.id)
-        user_rules = await self.get_target_rules(user_id) or {}
-
+        user_rules = await self.get_target_rules(str(interaction.user.id)) or {}
         config = {
-            "lvl_min": user_rules.get("lvl_min", -1),
-            "lvl_max": user_rules.get("lvl_max", -1),
-            "pp_min": user_rules.get("pp_min", -1),
-            "pp_max": user_rules.get("pp_max", -1),
-            "dist_min": user_rules.get("dist_min", -1),
-            "dist_max": user_rules.get("dist_max", -1),
-            "honor_min": user_rules.get("honor_min", -1),
-            "honor_max": user_rules.get("honor_max", -1),
-            "glory_min": user_rules.get("glory_min", -1),
-            "glory_max": user_rules.get("glory_max", -1),
-            "loot_min": user_rules.get("loot_min", -1),
-            "loot_max": user_rules.get("loot_max", -1),
-            "excluded_alliances": user_rules.get("excluded_alliances") or "",
-            "activity_filter": user_rules.get("activity_filter", "all"),
+            f"{key}_{bound}": user_rules.get(f"{key}_{bound}", -1)
+            for key in ("lvl", "pp", "dist", "honor", "glory", "loot")
+            for bound in ("min", "max")
         }
+        mode = user_rules.get("target_type", "main")
+        if mode not in TARGET_TYPES:
+            mode = "main"
         show_doves = user_rules.get("show_doves", False)
         only_with_alliance = user_rules.get("only_with_alliance", False)
-
-        excluded_raw = config["excluded_alliances"] if isinstance(config["excluded_alliances"], str) else ""
-        excluded_list = [a.strip().lower() for a in excluded_raw.split(",") if a.strip()]
+        excluded_raw = user_rules.get("excluded_alliances") or ""
+        excluded = (
+            [a.strip().lower() for a in excluded_raw.split(",") if a.strip()] if isinstance(excluded_raw, str) else []
+        )
 
         headers = await get_api_headers(custom_server=serveur)
         session_active = self.bot.session
+        # Message edit or first answer, the two take the same arguments
+        reply = message_to_edit.edit if message_to_edit else interaction.edit_original_response
 
         loading_title = t(langue, "target_load_title", defaut="📡 GGE-Tracker Radar Scan...")
-        loading_desc = t(langue, "target_load_desc", defaut="Querying database directly and sorting...")
-
         loading_embed = discord.Embed(title=loading_title, color=discord.Color.orange())
-        loading_embed.description = loading_desc
-        if message_to_edit:
-            await message_to_edit.edit(content=None, embed=loading_embed, view=None)
-        else:
-            await interaction.edit_original_response(content=None, embed=loading_embed, view=None)
-
-        a_name_real = origin_player
-        a_coords = {"x": None, "y": None}
+        loading_embed.description = t(langue, "target_load_desc", defaut="Querying database directly and sorting...")
+        if self.castle_table_cold(serveur):
+            loading_embed.description += "\n" + t(
+                langue,
+                "target_load_cold",
+                defaut="First scan of this server since the bot started: downloading the castle map, a few seconds...",
+            )
+        await reply(content=None, embed=loading_embed, view=None)
 
         async def main_castle_coords(name):
-            """Main castle (kingdom 0, type 1). castle/search spends the game-command quota (600/day)."""
-            coords_url = f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(name, safe='')}"
+            """Main castle (kingdom 0, type 1). castle/search spends the game-command quota (60/min, 600/day)."""
+            coords_url = f"{API}/castle/search/{urllib.parse.quote(name, safe='')}"
             async with session_active.get(coords_url, headers=headers, timeout=5) as r:
                 if r.status == 200:
                     c_data = await r.json()
@@ -768,49 +1053,70 @@ class CibleCog(commands.Cog):
                                 )
             return None, None
 
+        # Who searches: his real name and id, then his castles from the castle table (no game command).
+        a_name_real, a_id = origin_player, None
         try:
-            search_url = f"https://api.gge-tracker.com/api/v1/players/{urllib.parse.quote(origin_player, safe='')}"
+            search_url = f"{API}/players/{urllib.parse.quote(origin_player, safe='')}"
             async with session_active.get(search_url, headers=headers, timeout=5) as r:
                 if r.status == 200:
                     p_data = await r.json()
                     if isinstance(p_data, list) and p_data:
                         p_data = p_data[0]
                     if isinstance(p_data, dict):
-                        a_name_real = str(p_data.get("playerName") or p_data.get("name") or origin_player)
-
-            a_coords["x"], a_coords["y"] = await main_castle_coords(a_name_real)
+                        a_name_real = str(p_data.get("player_name") or p_data.get("playerName") or origin_player)
+                        a_id = p_data.get("player_id")
         except Exception as e:
-            logger.error(f"❌ [Cible] Erreur lors de la récupération des coordonnées pour {origin_player} : {e}")
-            pass
+            logger.error(f"❌ [Cible] Erreur lors de la récupération du joueur {origin_player} : {e}")
 
-        if a_coords["x"] is None or a_coords["y"] is None:
+        table = await self.get_castle_table(serveur, headers)
+        a_castles = table.castles_of(a_id, a_name_real) if table else ()
+        a_main = main_castle_of(a_castles)
+        if a_main is None:  # not in the table (new account, renamed): the game knows
+            try:
+                a_main = await main_castle_coords(a_name_real)
+            except Exception as e:
+                logger.error(f"❌ [Cible] Erreur lors de la récupération des coordonnées pour {origin_player} : {e}")
+        if a_main is None or None in a_main:
             err_msg = t(
                 langue,
                 "target_err_atk_not_found",
                 atk=origin_player,
                 defaut="{e_error} Cannot locate player on the map to calculate distances.",
             )
-            if message_to_edit:
-                await message_to_edit.edit(content=err_msg, embed=None, view=None)
-            else:
-                await interaction.edit_original_response(content=err_msg, embed=None, view=None)
-            return
+            return await reply(content=err_msg, embed=None, view=None)
+        if mode == "worlds" and table is None:
+            err_msg = t(
+                langue,
+                "target_err_map_unavailable",
+                defaut="{e_error} The castle map of this server is unavailable right now. Try again in a few minutes.",
+            )
+            return await reply(content=err_msg, embed=None, view=None)
+
+        a_by_kingdom = {}
+        for kingdom, x, y, _ctype in a_castles:
+            a_by_kingdom.setdefault(kingdom, []).append((x, y))
+        ctx = ScanContext(
+            config=config,
+            mode=mode,
+            attacker=a_name_real.lower(),
+            a_main=(int(a_main[0]), int(a_main[1])),
+            a_castles=a_by_kingdom,
+            table=table,
+            excluded=excluded,
+        )
 
         params = {
-            "page": 1,
-            "orderBy": "distance",
+            "orderBy": "distance",  # castle holders first, nearest first; accounts with no castle come last
             "orderType": "ASC",
             "playerNameForDistance": a_name_real,
-            "minMight": config.get("pp_min", -1),
-            "maxMight": config.get("pp_max", -1),
-            "minHonor": config.get("honor_min", -1),
-            "maxHonor": config.get("honor_max", -1),
-            "minLoot": config.get("loot_min", -1),
-            "maxLoot": config.get("loot_max", -1),
+            "minMight": config["pp_min"],
+            "maxMight": config["pp_max"],
+            "minHonor": config["honor_min"],
+            "maxHonor": config["honor_max"],
+            "minLoot": config["loot_min"],
+            "maxLoot": config["loot_max"],
             "minLevel": -1,
-            "minLegendaryLevel": -1,
             "maxLevel": -1,
-            "maxLegendaryLevel": -1,
             "allianceFilter": 1 if only_with_alliance else -1,
             "protectionFilter": -1 if show_doves else 0,
             "banFilter": -1,
@@ -820,179 +1126,86 @@ class CibleCog(commands.Cog):
         if user_rules.get("left_alliance_days", -1) != -1:
             params["leftAllianceDays"] = user_rules["left_alliance_days"]
 
-        act_filter = config.get("activity_filter", "all")
+        # GGE-Tracker's docs have inactiveFilter backwards (confirmed by its author, 2026-12-06): 1 = the player has
+        # a castle on the map (active), 0 = none (ruins). The API is right, the doc is wrong: keep this mapping.
+        act_filter = user_rules.get("activity_filter", "all")
         if act_filter == "active":
-            params["inactiveFilter"] = 0
-        elif act_filter == "inactive":
             params["inactiveFilter"] = 1
+        elif act_filter == "inactive":
+            params["inactiveFilter"] = 0
 
-        l_min = config.get("lvl_min", -1)
-        if l_min != -1:
-            if l_min <= 70:
-                params["minLevel"] = l_min
-            else:
-                params["minLevel"] = 70
-                params["minLegendaryLevel"] = l_min - 70
-
-        l_max = config.get("lvl_max", -1)
-        if l_max != -1:
-            if l_max <= 70:
-                params["maxLevel"] = l_max
-            else:
-                params["maxLevel"] = 70
-                params["maxLegendaryLevel"] = l_max - 70
+        for bound in ("min", "max"):
+            if config[f"lvl_{bound}"] != -1:
+                params[f"{bound}Level"] = level_param(config[f"lvl_{bound}"])
 
         if target_alliance:
             params["alliance"] = target_alliance
 
-        # Alliances whose name announces a rest / mourning / hospital period get a warning on the target.
-        mots_interdits_mur = ["repos", "deuil", "hospitalisé", "rest", "hospital", "mourning", "ruhe", "krankenhaus"]
+        total_items = 0
 
-        total_pages = 10
-
-        params["page"] = 1
-        query_string = urllib.parse.urlencode(params)
-        probe_url = f"https://api.gge-tracker.com/api/v1/players?{query_string}"
-        try:
-            async with session_active.get(probe_url, headers=headers, timeout=5) as r:
-                if r.status == 200:
-                    data = await r.json()
-                    if isinstance(data, dict):
-                        total_pages = data.get("totalPages", data.get("total_pages", data.get("last_page", 10)))
-                        if "total" in data and isinstance(data["total"], int):
-                            total_pages = max(1, math.ceil(data["total"] / 50))
-        except Exception as e:
-            logger.error(f"❌ [Cible] Erreur d'initialisation de la pagination API : {e}")
-            pass
-
-        total_pages = max(1, min(total_pages, 200))
-
-        nb_pages_to_visit = min(12, total_pages)
-        pages_to_visit = random.sample(range(1, total_pages + 1), nb_pages_to_visit)
-
-        final_targets = []
-
-        for page in pages_to_visit:
-            if len(final_targets) >= 40:
-                break
-
-            params["page"] = page
-            query_string = urllib.parse.urlencode(params)
-            api_url = f"https://api.gge-tracker.com/api/v1/players?{query_string}"
-
+        async def load_page(page, size=PAGE_SIZE):
+            """One /players page (the rows); also keeps how many players match in `total_items`."""
+            nonlocal total_items
+            query = urllib.parse.urlencode({**params, "page": page, "size": size})
             try:
-                async with session_active.get(api_url, headers=headers, timeout=10) as r:
+                async with session_active.get(f"{API}/players?{query}", headers=headers, timeout=10) as r:
                     if r.status != 200:
-                        continue
+                        return []
                     data = await r.json()
-
-                    players_list = (
-                        data.get("players", data.get("items", data.get("data", data)))
-                        if isinstance(data, dict)
-                        else data
-                    )
-                    if not players_list or not isinstance(players_list, list):
-                        continue
-
-                    async def process_player(p):
-                        t_name = p.get("player_name") or p.get("name") or ""
-                        if not t_name or t_name.lower() == a_name_real.lower():
-                            return None
-
-                        t_alli = p.get("alliance_name") or ""
-
-                        t_lvl = int(p.get("level", 0))
-                        t_leg = int(p.get("legendary_level", 0))
-                        t_abs_lvl = t_lvl + t_leg
-
-                        if config["lvl_min"] != -1 and t_abs_lvl < config["lvl_min"]:
-                            return None
-                        if config["lvl_max"] != -1 and t_abs_lvl > config["lvl_max"]:
-                            return None
-
-                        t_pp = int(p.get("might_current", 0))
-                        if config["pp_min"] != -1 and t_pp < config["pp_min"]:
-                            return None
-                        if config["pp_max"] != -1 and t_pp > config["pp_max"]:
-                            return None
-
-                        t_honor = int(p.get("honor", 0))
-                        if config["honor_min"] != -1 and t_honor < config["honor_min"]:
-                            return None
-                        if config["honor_max"] != -1 and t_honor > config["honor_max"]:
-                            return None
-
-                        t_loot = int(p.get("loot_current", 0))
-                        if config["loot_min"] != -1 and t_loot < config["loot_min"]:
-                            return None
-                        if config["loot_max"] != -1 and t_loot > config["loot_max"]:
-                            return None
-
-                        t_glory = int(p.get("current_fame", p.get("highest_fame", 0)))
-                        if config["glory_min"] != -1 and t_glory < config["glory_min"]:
-                            return None
-                        if config["glory_max"] != -1 and t_glory > config["glory_max"]:
-                            return None
-
-                        # Main castle to main castle, computed by the API from playerNameForDistance; 0 = no known castle
-                        dist = float(p.get("calculated_distance") or 0)
-
-                        if (
-                            not dist
-                            or (config["dist_min"] != -1 and dist < config["dist_min"])
-                            or (config["dist_max"] != -1 and dist > config["dist_max"])
-                        ):
-                            return None
-
-                        has_wall_warning = any(mot in str(t_alli).lower() for mot in mots_interdits_mur)
-
-                        return {
-                            "name": t_name,
-                            "alliance": str(t_alli),
-                            "lvl": t_lvl,
-                            "leg": t_leg,
-                            "abs_lvl": t_abs_lvl,
-                            "pp": t_pp,
-                            "honor": t_honor,
-                            "glory": t_glory,
-                            "loot": t_loot,
-                            "dist": dist,
-                            "x": "???",
-                            "y": "???",
-                            "wall_warning": has_wall_warning,
-                            "peace_disabled_at": p.get("peace_disabled_at", "null"),
-                        }
-
-                    tasks = [process_player(p) for p in players_list]
-                    results = await asyncio.gather(*tasks)
-
-                    for res in results:
-                        if res:
-                            final_targets.append(res)
-
             except Exception as e:
                 logger.error(f"❌ [Cible] Error API _execute_cible : {e}")
-                continue
+                return []
+            if not isinstance(data, dict):
+                return []
+            total_items = int((data.get("pagination") or {}).get("total_items_count") or total_items)
+            return data.get("players") or []
+
+        if mode == "worlds":
+            # Other kingdoms have no distance order: a random sample of the players who hold castles.
+            await load_page(1, size=1)
+            holders_pages = math.ceil(len(table.by_player) / PAGE_SIZE)
+            last_page = max(1, min(math.ceil(total_items / PAGE_SIZE), holders_pages))
+            pages = random.sample(range(1, last_page + 1), min(MAX_PAGES, last_page))
+        else:
+            first_page = 1
+            if config["dist_min"] > 0:
+                # Sorted by distance: find where the minimum distance starts instead of reading the pages before it.
+                await load_page(1, size=1)
+
+                async def distance_at(index):
+                    rows = await load_page(index + 1, size=1)
+                    return (float(rows[0].get("calculated_distance") or 0) or None) if rows else None
+
+                known = min(total_items, len(table.by_player) if table else 20_000)
+                first_page = await first_index_at_distance(distance_at, known, config["dist_min"]) // PAGE_SIZE + 1
+            pages = range(first_page, first_page + MAX_PAGES)
+
+        final_targets = []
+        for page in pages:
+            players = await load_page(page)
+            if not players:
+                break
+            for p in players:
+                target = build_target(p, ctx)
+                if target:
+                    final_targets.append(target)
+            if len(final_targets) >= ENOUGH_CANDIDATES:
+                break
+            if mode != "worlds" and len(players) < PAGE_SIZE:
+                break  # last page
+            last_dist = float(players[-1].get("calculated_distance") or 0)
+            if mode == "main" and config["dist_max"] != -1 and last_dist > config["dist_max"]:
+                break  # sorted by distance: everything after is farther than the maximum
 
         if not final_targets:
             empty_msg = t(
                 langue, "target_err_no_target_valid", defaut="{e_error} No player matching your filters was found."
             )
-            if message_to_edit:
-                await message_to_edit.edit(content=empty_msg, embed=None, view=None)
-            else:
-                await interaction.edit_original_response(content=empty_msg, embed=None, view=None)
-            return
+            return await reply(content=empty_msg, embed=None, view=None)
 
         random.shuffle(final_targets)
-        best_targets = final_targets[:10]
-        best_targets.sort(key=lambda x: x["dist"])
-
-        # Coordinates only for the targets shown, to keep castle/search off the game-command quota
-        coords = await asyncio.gather(*(main_castle_coords(c["name"]) for c in best_targets), return_exceptions=True)
-        for cible, xy in zip(best_targets, coords, strict=True):
-            if isinstance(xy, tuple) and None not in xy:
-                cible["x"], cible["y"] = xy
+        best_targets = final_targets[:SHOWN_TARGETS]
+        best_targets.sort(key=lambda x: (x["dist"] is None, x["dist"] or 0))
 
         actualisation_dt = discord.utils.utcnow()
 
@@ -1016,6 +1229,8 @@ class CibleCog(commands.Cog):
         lbl_loot = t(langue, "target_cible_field_loot", defaut="Loot:")
         lbl_dist = t(langue, "target_cible_field_dist", defaut="Distance:")
         lbl_coords = t(langue, "target_cible_field_coords", defaut="Coordinates:")
+        lbl_outposts = t(langue, "target_cible_field_outposts", defaut="Outposts:")
+        lbl_worlds = t(langue, "target_cible_field_worlds", defaut="Other worlds:")
 
         e_peace = emo("e_peace")
         e_players = emo("e_players")
@@ -1027,6 +1242,18 @@ class CibleCog(commands.Cog):
         e_loot = emo("e_loot")
         e_compass = emo("e_compass")
         e_map = emo("e_map")
+
+        def dist_text(d):
+            return t(langue, "target_dist_lieues", d=int(d), defaut=f"{int(d)} leagues")
+
+        def place_line(place):
+            kingdom, ctype, x, y, d = place
+            extra = f" ({dist_text(d)})" if d is not None else ""
+            if mode == "worlds":
+                world_emoji = emo(f"e_dungeon{kingdom}")
+                type_label = t(langue, f"prof_castle_{ctype}", defaut=f"#{ctype}")
+                return f"{world_emoji} {type_label} `{x}:{y}`{extra}"
+            return f"`{x}:{y}`{extra}"
 
         for i in range(0, len(best_targets), chunk_size):
             chunk = best_targets[i : i + chunk_size]
@@ -1054,13 +1281,6 @@ class CibleCog(commands.Cog):
 
             for j, t_cnd in enumerate(chunk):
                 index_global = i + j + 1
-
-                dist_str = t(
-                    langue,
-                    "target_dist_lieues",
-                    d=int(t_cnd["dist"]),
-                    defaut=f"{int(t_cnd['dist'])} leagues",
-                )
 
                 is_under_colombe = False
                 if t_cnd.get("peace_disabled_at") and t_cnd["peace_disabled_at"] != "null":
@@ -1093,15 +1313,24 @@ class CibleCog(commands.Cog):
 
                 warning_txt = "".join(warnings) if warnings else ""
 
+                dist_line = (
+                    f"{e_compass} {lbl_dist} **{dist_text(t_cnd['dist'])}**\n" if t_cnd["dist"] is not None else ""
+                )
+                if mode == "main":
+                    x, y = (t_cnd["places"][0][2], t_cnd["places"][0][3]) if t_cnd["places"] else ("???", "???")
+                    places_txt = f"{e_map} {lbl_coords} `{x}:{y}`\n"
+                else:
+                    lbl_places = lbl_outposts if mode == "outposts" else lbl_worlds
+                    places_txt = f"{e_map} {lbl_places}\n" + "\n".join(place_line(c) for c in t_cnd["places"]) + "\n"
+
                 description_cible = (
-                    f"{e_alli_icon} {lbl_alli} **{t_cnd['alliance']}**\n"
+                    f"{e_alli_icon} {lbl_alli} **{neutralize(t_cnd['alliance'])}**\n"
                     f"{e_lvl} {lbl_lvl} {t_cnd['lvl']}/{t_cnd['leg']}\n"
                     f"{e_pp1} {lbl_puiss} **{format_num(t_cnd['pp'])}**\n"
                     f"{e_honor} {lbl_honneur} **{format_num(t_cnd['honor'])}**\n"
                     f"{e_glory} {lbl_gloire} **{format_num(t_cnd['glory'])}**\n"
                     f"{e_loot} {lbl_loot} **{format_num(t_cnd['loot'])}**\n"
-                    f"{e_compass} {lbl_dist} **{dist_str}**\n"
-                    f"{e_map} {lbl_coords} `{t_cnd['x']}:{t_cnd['y']}`\n"
+                    f"{dist_line}{places_txt}"
                     f"{warning_txt}\n━━━━━━━━━━━━━━━━━━━━━━━"
                 )
 
@@ -1109,9 +1338,9 @@ class CibleCog(commands.Cog):
                     langue,
                     "target_cible_field_title",
                     idx=index_global,
-                    n=t_cnd["name"],
+                    n=neutralize(t_cnd["name"]),
                     icon=target_icon,
-                    defaut=f"{target_icon} Target #{index_global} : {t_cnd['name']}",
+                    defaut=f"{target_icon} Target #{index_global} : {neutralize(t_cnd['name'])}",
                 )
                 embed.add_field(name=name_cible, value=description_cible, inline=False)
 
@@ -1137,11 +1366,7 @@ class CibleCog(commands.Cog):
         view = CiblePaginationView(
             self, origin_player, sort_by, target_alliance, embeds, langue, owner_id=interaction.user.id
         )
-
-        if message_to_edit:
-            view.message = await message_to_edit.edit(content=None, embed=embeds[0], view=view)
-        else:
-            view.message = await interaction.edit_original_response(content=None, embed=embeds[0], view=view)
+        view.message = await reply(content=None, embed=embeds[0], view=view)
 
         await prompt_vote_if_lucky(interaction, probability_percent=15, langue=langue)
 
