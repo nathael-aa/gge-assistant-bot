@@ -313,7 +313,7 @@ def test_outposts_mode_measures_each_outpost_from_the_searcher():
     assert build_target(player(castles=[[130, 140, 1]]), make_ctx("outposts")) is None  # no outpost
 
 
-def test_worlds_mode_uses_the_table_and_measures_only_inside_the_same_kingdom():
+def test_a_kingdom_search_shows_only_that_kingdoms_castle_measured_from_mine_there():
     table = CastleTable(
         rows_of(
             castle_line("7", "Target", 0, 130, 140, 1),
@@ -323,12 +323,18 @@ def test_worlds_mode_uses_the_table_and_measures_only_inside_the_same_kingdom():
         None,
         0.0,
     )
-    ctx = make_ctx("worlds", table=table, a_castles={2: [(50, 70)]})
-    target = build_target(player(), ctx)
-    assert [(c[0], c[4]) for c in target["places"]] == [(2, 10.0), (3, None)]  # kingdom 3: I have no castle there
-    assert target["dist"] is None
-    assert build_target(player(player_id="404", name="Nobody"), ctx) is None  # not in the table
-    assert build_target(player(), make_ctx("worlds")) is None  # no table at all
+    ice = make_ctx("ice", table=table, a_castles={2: [(50, 70)]})
+    target = build_target(player(), ice)
+    assert [(c[0], c[4]) for c in target["places"]] == [(2, 10.0)] and target["dist"] == 10.0
+    assert build_target(player(player_id="404", name="Nobody"), ice) is None  # not in the table
+    assert build_target(player(), make_ctx("ice")) is None  # no table at all
+    assert build_target(player(), make_ctx("sands", table=table)) is None  # no castle in the Burning Sands
+    # no castle of mine there: no distance, and so nothing to limit
+    peaks = build_target(player(), make_ctx("peaks", table=table, dist_max=5))
+    assert peaks["places"][0][4] is None and peaks["dist"] is None
+    # my castle is there: the distance limits are about that kingdom's map
+    assert build_target(player(), make_ctx("ice", table=table, a_castles={2: [(50, 70)]}, dist_max=5)) is None
+    assert build_target(player(), make_ctx("ice", table=table, a_castles={2: [(50, 70)]}, dist_min=5)) is not None
 
 
 def test_alliance_wall_warning():

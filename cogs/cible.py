@@ -36,13 +36,15 @@ API = "https://api.gge-tracker.com/api/v1"
 
 RERUN_COOLDOWN = 20.0  # seconds between two "Rerun scan" clicks of the same user
 
-# What a search looks for: the player's main castle, his outposts, or his castles in the other kingdoms.
-TARGET_TYPES = ("main", "outposts", "worlds")
+# What a search looks for: the player's main castle, his outposts, or his castle in one of the other kingdoms.
+OUTER_KINGDOMS = {"sands": 1, "ice": 2, "peaks": 3, "storm": 4}  # target type -> the API's kingdom_id
+TARGET_TYPES = ("main", "outposts", *OUTER_KINGDOMS)
 MAIN_CASTLE, OUTPOST = 1, 4  # castle_type values of the API
 
 PAGE_SIZE = 100  # players per /players page (API maximum)
 MAX_PAGES = 6  # pages read for one search
 OUTPOST_MAX_PAGES = 50  # outposts search reads every castle holder (about 4,300 on a big server)
+OUTER_MAX_PAGES = 12  # random pages for another kingdom; Storm Islands has a castle for only one player in five
 ENOUGH_CANDIDATES = 60  # stop reading pages once this many players pass every filter
 SHOWN_TARGETS = 10
 PLACES_SHOWN = 4  # outposts / other-kingdom castles listed under a target
@@ -272,16 +274,18 @@ def build_target(p: dict, ctx: ScanContext):
         places = [c for c in places if not out_of_range(c[4], cfg["dist_min"], cfg["dist_max"])]
         places.sort(key=lambda c: c[4])
         dist = places[0][4] if places else 0
-    else:  # worlds: the distance limits are about the Great Empire, not about the other kingdoms' own maps
+    else:  # one of the other kingdoms: his castle there, measured from mine in the same kingdom
+        kingdom = OUTER_KINGDOMS[ctx.mode]
+        mine = ctx.a_castles.get(kingdom)  # without a castle of mine there, no distance (and nothing to limit)
         places = []
-        for kingdom, x, y, ctype in ctx.table.castles_of(p.get("player_id"), name) if ctx.table else ():
-            if kingdom == 0:
+        for k, x, y, ctype in ctx.table.castles_of(p.get("player_id"), name) if ctx.table else ():
+            if k != kingdom:
                 continue
-            mine = ctx.a_castles.get(kingdom)  # a distance only exists inside the same kingdom
             d = min(castle_distance(m, (x, y)) for m in mine) if mine else None
-            places.append((kingdom, ctype, x, y, d))
-        places.sort(key=lambda c: (c[4] is None, c[4] or 0, c[0]))
-        dist = None
+            if d is None or not out_of_range(d, cfg["dist_min"], cfg["dist_max"]):
+                places.append((k, ctype, x, y, d))
+        places.sort(key=lambda c: (c[4] is None, c[4] or 0))
+        dist = places[0][4] if places else None
 
     if not places and ctx.mode != "main":
         return None
@@ -533,6 +537,31 @@ class CycleButton(discord.ui.Button):
         await self.wizard.update_view(interaction)
 
 
+class WorldSelect(discord.ui.Select):
+    """Step 0: where the targets are looked for, the current choice preselected."""
+
+    def __init__(self, wizard):
+        current = wizard.config.get("target_type", "main")
+        icons = {
+            "main": emo("e_dungeon0"),
+            "outposts": "⛺",
+            **{k: emo(f"e_dungeon{i}") for k, i in OUTER_KINGDOMS.items()},
+        }
+        super().__init__(
+            options=[
+                discord.SelectOption(
+                    label=wizard.type_label(kind), value=kind, emoji=icons[kind], default=kind == current
+                )
+                for kind in TARGET_TYPES
+            ]
+        )
+        self.wizard = wizard
+
+    async def callback(self, interaction: discord.Interaction):
+        self.wizard.config["target_type"] = self.values[0]
+        await self.wizard.update_view(interaction)
+
+
 class TargetWizard(GuardedView):
     def __init__(self, user_id, langue="en", current_config=None):
         super().__init__(timeout=600)
@@ -557,7 +586,9 @@ class TargetWizard(GuardedView):
             "excluded_alliances": "",
             "target_type": "main",
         }
-        self.step = 1
+        if self.config.get("target_type") not in TARGET_TYPES:  # a type that no longer exists
+            self.config["target_type"] = "main"
+        self.step = 0
 
     async def start(self, interaction: discord.Interaction, content=None):
         await self.update_view(interaction, initial=True, content=content)
@@ -590,8 +621,22 @@ class TargetWizard(GuardedView):
         lbl_custom = t(self.langue, "wizard_btn_custom", defaut="Enter Min / Max")
         lbl_back = t(self.langue, "wizard_btn_back", defaut="Back")
 
-        if self.step == 1:
-            embed.title = t(self.langue, "wizard_s1_title", defaut="{e_std_balance_scale} Step 1/7 : Absolute Level")
+        if self.step == 0:
+            embed.title = t(self.langue, "wizard_s0_title", defaut="{e_map} Step 1/8 : Where to search")
+            embed.description = t(
+                self.langue,
+                "wizard_s0_desc",
+                defaut=(
+                    "Where do you want to find targets?\n"
+                    "• **Main castle** or **Outposts**: in the Great Empire\n"
+                    "• **Sands**, **Ice**, **Peaks**, **Storm Islands**: their castle in that world"
+                ),
+            )
+            self.add_item(WorldSelect(self))
+            self.add_item(WizardButton(t(self.langue, "wizard_btn_next", defaut="Next ➡️"), 1, self, row=1))
+
+        elif self.step == 1:
+            embed.title = t(self.langue, "wizard_s1_title", defaut="{e_std_balance_scale} Step 2/8 : Absolute Level")
             embed.description = t(
                 self.langue,
                 "wizard_s1_desc",
@@ -612,9 +657,12 @@ class TargetWizard(GuardedView):
 
             btn_custom.callback = cb_custom
             self.add_item(btn_custom)
+            self.add_item(
+                WizardButton(lbl_back, 0, self, action="back", style=discord.ButtonStyle.secondary, row=1, emoji=e_last)
+            )
 
         elif self.step == 2:
-            embed.title = t(self.langue, "wizard_s2_title", defaut="{e_pp1} Step 2/7 : Might")
+            embed.title = t(self.langue, "wizard_s2_title", defaut="{e_pp1} Step 3/8 : Might")
             embed.description = t(self.langue, "wizard_s2_desc", defaut="What might range are you looking for?")
 
             self.add_item(WizardButton(lbl_ignore, 3, self, action="ignore_pp", emoji=e_ignore))
@@ -633,8 +681,14 @@ class TargetWizard(GuardedView):
             )
 
         elif self.step == 3:
-            embed.title = t(self.langue, "wizard_s3_title", defaut="{e_compass} Step 3/7 : Distance")
+            embed.title = t(self.langue, "wizard_s3_title", defaut="{e_compass} Step 4/8 : Distance")
             embed.description = t(self.langue, "wizard_s3_desc", defaut="How far from your main castle?")
+            if self.config.get("target_type") in OUTER_KINGDOMS:
+                embed.description += "\n" + t(
+                    self.langue,
+                    "wizard_dist_world_hint",
+                    defaut="*In another world, distance is measured from your castle there (ignored if you have none).*",
+                )
 
             self.add_item(WizardButton(lbl_ignore, 4, self, action="ignore_dist", emoji=e_ignore))
             btn_custom = discord.ui.Button(label=lbl_custom, style=discord.ButtonStyle.secondary, emoji=e_keyboard)
@@ -652,7 +706,7 @@ class TargetWizard(GuardedView):
             )
 
         elif self.step == 4:
-            embed.title = t(self.langue, "wizard_s4_title", defaut="{e_honor} Step 4/7 : Honor")
+            embed.title = t(self.langue, "wizard_s4_title", defaut="{e_honor} Step 5/8 : Honor")
             embed.description = t(
                 self.langue,
                 "wizard_s4_desc",
@@ -675,7 +729,7 @@ class TargetWizard(GuardedView):
             )
 
         elif self.step == 5:
-            embed.title = t(self.langue, "wizard_s5_title", defaut="{e_glory} Step 5/7 : Glory")
+            embed.title = t(self.langue, "wizard_s5_title", defaut="{e_glory} Step 6/8 : Glory")
             embed.description = t(
                 self.langue,
                 "wizard_s5_desc",
@@ -698,7 +752,7 @@ class TargetWizard(GuardedView):
             )
 
         elif self.step == 6:
-            embed.title = t(self.langue, "wizard_s6_title", defaut="{e_loot} Step 6/7 : Loot")
+            embed.title = t(self.langue, "wizard_s6_title", defaut="{e_loot} Step 7/8 : Loot")
             embed.description = t(
                 self.langue,
                 "wizard_s6_desc",
@@ -721,7 +775,7 @@ class TargetWizard(GuardedView):
             )
 
         elif self.step == 7:
-            embed.title = t(self.langue, "wizard_s7_title", defaut="{e_parameters} Step 7/7 : Advanced Filters")
+            embed.title = t(self.langue, "wizard_s7_title", defaut="{e_parameters} Step 8/8 : Advanced Filters")
             embed.description = t(self.langue, "wizard_s7_desc", defaut="Final adjustments before saving:")
 
             d_on = t(self.langue, "wizard_btn_dove_on", defaut="Doves: Included")
@@ -751,17 +805,6 @@ class TargetWizard(GuardedView):
                 for n in (7, 30)
             ]
             self.add_item(CycleButton("left_alliance_days", self, left_states))
-
-            type_states = [
-                {
-                    "label": t(self.langue, "wizard_btn_type", kind=self.type_label(kind), defaut=f"Target: {kind}"),
-                    "value": kind,
-                    "style": discord.ButtonStyle.primary if kind != "main" else discord.ButtonStyle.secondary,
-                    "emoji": emoji,
-                }
-                for kind, emoji in (("main", "🏰"), ("outposts", "⛺"), ("worlds", "🌍"))
-            ]
-            self.add_item(CycleButton("target_type", self, type_states, row=1))
 
             lbl_excl = t(self.langue, "wizard_btn_exclude", defaut="Alliances to exclude")
             btn_excl = discord.ui.Button(label=lbl_excl, style=discord.ButtonStyle.secondary, row=1, emoji=e_prohib)
@@ -796,7 +839,7 @@ class TargetWizard(GuardedView):
 
             lbl_edit = t(self.langue, "wizard_btn_edit", defaut="Edit Filter")
             self.add_item(
-                WizardButton(lbl_edit, 1, self, action="back", style=discord.ButtonStyle.secondary, emoji=e_refresh)
+                WizardButton(lbl_edit, 0, self, action="back", style=discord.ButtonStyle.secondary, emoji=e_refresh)
             )
 
             lbl_close = t(self.langue, "wizard_btn_close", defaut="Close")
@@ -828,7 +871,14 @@ class TargetWizard(GuardedView):
             self.message = interaction.message
 
     def type_label(self, kind):
-        defaults = {"main": "Main castle", "outposts": "Outposts", "worlds": "Other worlds"}
+        defaults = {
+            "main": "Main castle",
+            "outposts": "Outposts",
+            "sands": "Sands",
+            "ice": "Ice",
+            "peaks": "Peaks",
+            "storm": "Storm Islands",
+        }
         return t(self.langue, f"wizard_val_type_{kind}", defaut=defaults.get(kind, kind))
 
     async def save_config(self, interaction: discord.Interaction = None):
@@ -1207,7 +1257,7 @@ class CibleCog(commands.Cog):
                 defaut="{e_error} Cannot locate player on the map to calculate distances.",
             )
             return await reply(content=err_msg, embed=None, view=None)
-        if mode == "worlds" and table is None:
+        if mode in OUTER_KINGDOMS and table is None:
             err_msg = t(
                 langue,
                 "target_err_map_unavailable",
@@ -1286,12 +1336,12 @@ class CibleCog(commands.Cog):
             params["inactiveFilter"] = 1
             for players in await read_every_page(load_page, lambda: total_items, OUTPOST_MAX_PAGES):
                 final_targets += [target for p in players if (target := build_target(p, ctx))]
-        elif mode == "worlds":
+        elif mode in OUTER_KINGDOMS:
             # Other kingdoms have no distance order: a random sample of the players who hold castles.
             await load_page(1, size=1)
             holders_pages = math.ceil(len(table.by_player) / PAGE_SIZE)
             last_page = max(1, min(math.ceil(total_items / PAGE_SIZE), holders_pages))
-            pages = random.sample(range(1, last_page + 1), min(MAX_PAGES, last_page))
+            pages = random.sample(range(1, last_page + 1), min(OUTER_MAX_PAGES, last_page))
         else:
             first_page = 1
             if config["dist_min"] > 0:
@@ -1316,7 +1366,7 @@ class CibleCog(commands.Cog):
                     final_targets.append(target)
             if sum(c["id"] not in seen for c in final_targets) >= ENOUGH_CANDIDATES:
                 break  # only new players count, so a rerun reads on instead of drawing from the same few
-            if mode != "worlds" and len(players) < PAGE_SIZE:
+            if mode not in OUTER_KINGDOMS and len(players) < PAGE_SIZE:
                 break  # last page
             last_dist = float(players[-1].get("calculated_distance") or 0)
             if mode == "main" and config["dist_max"] != -1 and last_dist > config["dist_max"]:
@@ -1373,7 +1423,7 @@ class CibleCog(commands.Cog):
         def place_line(place):
             kingdom, ctype, x, y, d = place
             extra = f" ({dist_text(d)})" if d is not None else ""
-            if mode == "worlds":
+            if mode in OUTER_KINGDOMS:
                 world_emoji = emo(f"e_dungeon{kingdom}")
                 type_label = t(langue, f"prof_castle_{ctype}", defaut=f"#{ctype}")
                 return f"{world_emoji} {type_label} `{x}:{y}`{extra}"
