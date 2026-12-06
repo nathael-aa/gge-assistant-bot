@@ -159,6 +159,10 @@ console_handler = logging.StreamHandler()
 console_handler.setFormatter(formatter)
 logger.addHandler(console_handler)
 
+# discord.py's own loggers (view errors, gateway RESUMED, rate limits) already print on the console through the
+# root handler; this only adds the log file, so those lines stop being missing from discord_bot.log.
+logging.getLogger("discord").addHandler(file_handler)
+
 obs.setup(logger, bot_version=BOT_VERSION)
 
 # =======================================

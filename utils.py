@@ -312,6 +312,23 @@ class GuardedView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return await component_allowed(interaction)
 
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
+        # discord.py's default only prints the traceback on the console: never in discord_bot.log nor ClickHouse.
+        who = f"{type(self).__name__}/{getattr(item, 'label', None) or type(item).__name__}"
+        if isinstance(error, discord.NotFound) and error.code == 10062:
+            # Not acknowledged within Discord's 3 s: the click is lost, nothing to fix in the callback itself.
+            logger.warning(f"⚠️ [View] Interaction expirée avant l'accusé de réception : {who}.")
+            return
+        logger.error(f"❌ [View] Erreur dans {who} : {error!r}", exc_info=error)
+        obs.record_error(
+            source="view",
+            scope=who,
+            exception=error,
+            cog="views",
+            user_id=getattr(interaction.user, "id", 0) or 0,
+            guild_id=getattr(interaction.guild, "id", 0) or 0,
+        )
+
 
 # ========================================
 # CLASSE PAGINATION

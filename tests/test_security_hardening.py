@@ -1,5 +1,8 @@
 import asyncio
+import logging
+from types import SimpleNamespace
 
+import discord
 import pytest
 from yarl import URL
 
@@ -48,3 +51,28 @@ def test_neutralize_stops_pings_and_masked_links():
     out = utils.neutralize("@everyone @here <@123456789012345678> [free gems](https://evil.example)")
     assert "@everyone" not in out and "@here" not in out and "<@123456789012345678>" not in out
     assert "](" not in out
+
+
+def _view_error(error):
+    async def run():
+        class V(utils.GuardedView):
+            pass
+
+        interaction = SimpleNamespace(user=SimpleNamespace(id=1), guild=None)
+        await V().on_error(interaction, error, SimpleNamespace(label="Refresh"))
+
+    asyncio.run(run())
+
+
+def test_expired_button_interaction_is_one_warning_not_a_traceback(caplog):
+    expired = discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), {"code": 10062, "message": "x"})
+    with caplog.at_level(logging.INFO):
+        _view_error(expired)
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+    assert "Refresh" in caplog.records[0].getMessage()
+
+
+def test_other_button_errors_are_logged_with_their_traceback(caplog):
+    with caplog.at_level(logging.INFO):
+        _view_error(RuntimeError("boom"))
+    assert caplog.records[-1].levelno == logging.ERROR and caplog.records[-1].exc_info
