@@ -16,9 +16,13 @@ services:
       - TZ=Europe/Paris
     #user: "root"
     user: "1001:1001"
-    mem_limit: 512m
+    mem_limit: 1g
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:5011/')\""]
+      test:
+        [
+          "CMD-SHELL",
+          'python3 -c "import urllib.request; urllib.request.urlopen(''http://localhost:5011/'')"',
+        ]
       interval: 30s
       timeout: 10s
       retries: 3
