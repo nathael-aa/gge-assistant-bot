@@ -38,6 +38,7 @@ graphify-out/
 data/
 data-local/
 logs/
+assets/images/
 
 # Fichiers générés automatiquement par le bot
 commands.json

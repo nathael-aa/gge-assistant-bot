@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="./assets/logo.webp" alt="GGE Assistant Logo" width="150"/>
+    <img src="./assets/images/New_Logo_GGE-Assistant.jpg" alt="GGE Assistant Logo" width="150"/>
 </p>
 
 <p align="center">
@@ -446,4 +446,4 @@ Using the bot means accepting its **[Terms of Service](https://gist.github.com/n
 **Third-Party Assets & Copyright:**
 - **Goodgame Empire:** This is an unofficial, community-driven project. It is **not affiliated with, endorsed, sponsored, or approved by Goodgame Studios (Altigi GmbH)**. All game assets, icons, concepts, and trademarks related to Goodgame Empire are the exclusive intellectual property of Goodgame Studios.
 - **Emojis:** Custom emojis found in the `assets/` folder were sourced from the community platform [emoji.gg](https://emoji.gg). They remain the property of their respective original creators and are strictly excluded from the Apache 2.0 license.
-- **Artwork:** The project's visual identity, including the main banner, profile pictures, and logo (`logo.webp`), were generated using Artificial Intelligence.
+- **Artwork:** The project's visual identity, including the main banner, profile pictures, and logo (`New_Logo_GGE-Assistant.jpg`), were generated using Artificial Intelligence.
