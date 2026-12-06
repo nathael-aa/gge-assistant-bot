@@ -776,7 +776,7 @@ class IlesOrageusesCog(commands.Cog):
 
         langue, serveur = await get_server_config(interaction)
         headers = await get_api_headers(interaction)
-        safe_joueur = urllib.parse.quote(player)
+        safe_joueur = urllib.parse.quote(player, safe="")
         tracker_url = build_ggetracker_url("/storm-tracker", campaign="storm_occupier")
 
         async def fetch_and_build_view(current_inter: discord.Interaction, is_refresh: bool):

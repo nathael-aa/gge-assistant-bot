@@ -19,6 +19,7 @@ from utils import (
     get_api_headers,
     get_server_config,
     joueur_autocomplete,
+    neutralize,
     prompt_vote_if_lucky,
     setup_embed_footer,
     t,
@@ -359,7 +360,7 @@ class JoueursCog(commands.Cog):
                 msg = t(
                     langue,
                     "error_player_not_found",
-                    joueur=player,
+                    joueur=neutralize(player),
                     defaut="{e_error} Joueur **{joueur}** introuvable.",
                 )
                 await interaction.followup.send(msg)
@@ -629,7 +630,7 @@ class JoueursCog(commands.Cog):
         txt_unk_world = t(langue, "prof_world_unknown", defaut="Monde inconnu")
         txt_unk_castle = t(langue, "prof_castle_unknown", defaut="Type inconnu")
 
-        safe_name = quote(str(player_name))
+        safe_name = quote(str(player_name), safe="")
         search_url = f"{api_url}/players/{safe_name}"
 
         session = self.bot.session
@@ -833,7 +834,7 @@ class JoueursCog(commands.Cog):
         urls_to_fetch = {
             "pseudo": f"https://api.gge-tracker.com/api/v1/updates/players/{p_id}/names",
             "alliance": f"https://api.gge-tracker.com/api/v1/updates/players/{p_id}/alliances",
-            "position": f"https://api.gge-tracker.com/api/v1/server/movements?page=1&castleType=1&movementType=3&search={quote(player)}&searchType=player",
+            "position": f"https://api.gge-tracker.com/api/v1/server/movements?page=1&castleType=1&movementType=3&search={quote(player, safe='')}&searchType=player",
         }
 
         results = {}
@@ -972,7 +973,7 @@ class JoueursCog(commands.Cog):
         lbl_date = t(langue, "guerre_lbl_date_data", defaut="⏱️ **Données datées de :**")
 
         headers = await get_api_headers(interaction)
-        url = f"https://api.gge-tracker.com/api/v1/players/{quote(player)}"
+        url = f"https://api.gge-tracker.com/api/v1/players/{quote(player, safe='')}"
 
         session = self.bot.session
         if not session:
@@ -985,7 +986,7 @@ class JoueursCog(commands.Cog):
                     p_data = data[0] if isinstance(data, list) and data else data
                     if not p_data:
                         return await interaction.followup.send(
-                            t(langue, "prof_col_not_found", j=player, defaut="{e_error} Joueur introuvable.")
+                            t(langue, "prof_col_not_found", j=neutralize(player), defaut="{e_error} Joueur introuvable.")
                         )
 
                     peace_str = p_data.get("peace_disabled_at")
@@ -1048,7 +1049,7 @@ class JoueursCog(commands.Cog):
     async def _find_player(self, player: str, headers: dict) -> dict | None:
         """Profile from /players/{name}, or None when the player is unknown or the API fails."""
         async with self.bot.session.get(
-            f"https://api.gge-tracker.com/api/v1/players/{quote(player)}", headers=headers, timeout=8
+            f"https://api.gge-tracker.com/api/v1/players/{quote(player, safe='')}", headers=headers, timeout=8
         ) as r:
             if r.status != 200:
                 return None
@@ -1074,7 +1075,7 @@ class JoueursCog(commands.Cog):
             p_data = await self._find_player(player, headers)
             if not p_data:
                 return await interaction.followup.send(
-                    t(langue, "prof_col_not_found", j=player, defaut="{e_error} Player **{j}** not found on the API.")
+                    t(langue, "prof_col_not_found", j=neutralize(player), defaut="{e_error} Player **{j}** not found on the API.")
                 )
             p_id = p_data.get("player_id") or p_data.get("id")
             async with self.bot.session.get(
@@ -1157,7 +1158,7 @@ class JoueursCog(commands.Cog):
             p_data = await self._find_player(player, headers)
             if not p_data:
                 return await interaction.followup.send(
-                    t(langue, "prof_col_not_found", j=player, defaut="{e_error} Player **{j}** not found on the API.")
+                    t(langue, "prof_col_not_found", j=neutralize(player), defaut="{e_error} Player **{j}** not found on the API.")
                 )
             p_id = p_data.get("player_id") or p_data.get("id")
             async with self.bot.session.get(
@@ -1334,7 +1335,7 @@ class JoueursCog(commands.Cog):
 
             try:
                 base_player_url = "https://api.gge-tracker.com/api/v1/players/"
-                async with session.get(f"{base_player_url}{quote(nom_joueur)}", headers=headers, timeout=8) as r:
+                async with session.get(f"{base_player_url}{quote(nom_joueur, safe='')}", headers=headers, timeout=8) as r:
                     if r.status != 200:
                         return profil
                     res_base = await r.json()
@@ -1371,7 +1372,7 @@ class JoueursCog(commands.Cog):
 
                 rank_endpoint = f"https://api.gge-tracker.com/api/v1/statistics/ranking/player/{profil['id']}"
                 stats_endpoint = f"https://api.gge-tracker.com/api/v1/statistics/player/{profil['id']}"
-                search_endpoint = f"https://api.gge-tracker.com/api/v1/castle/search/{quote(profil['nom'])}"
+                search_endpoint = f"https://api.gge-tracker.com/api/v1/castle/search/{quote(profil['nom'], safe='')}"
 
                 res_rank, res_stats, res_castles = await asyncio.gather(
                     *[
@@ -1473,7 +1474,7 @@ class JoueursCog(commands.Cog):
 
                 if all_name_raw and all_name_raw != "Sans alliance":
                     try:
-                        alli_url = f"https://api.gge-tracker.com/api/v1/alliances/name/{quote(all_name_raw)}"
+                        alli_url = f"https://api.gge-tracker.com/api/v1/alliances/name/{quote(all_name_raw, safe='')}"
                         async with session.get(alli_url, headers=headers, timeout=5) as ar:
                             if ar.status == 200:
                                 da = await ar.json()

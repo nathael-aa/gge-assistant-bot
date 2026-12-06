@@ -444,7 +444,7 @@ class ClassementCog(commands.Cog):
         if not serveur_api:
             return {"return_code": "-1", "_err_kind": "unsupported"}
 
-        sv_encoded = urllib.parse.quote(str(sv_val))
+        sv_encoded = urllib.parse.quote(str(sv_val), safe="")
         effective_lid = 1 if is_alliance else lid
 
         if is_string_val:

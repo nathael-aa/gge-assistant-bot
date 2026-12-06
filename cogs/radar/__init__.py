@@ -290,7 +290,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_wink = emo("e_guides")
 
         try:
-            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name)}"
+            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
             async with self.bot.session.get(url_search, headers=headers, timeout=10) as r:
                 if r.status == 200:
                     search_data = await r.json()
@@ -704,7 +704,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_down = emo("e_std_backhand_index_pointing_down")
 
         try:
-            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name)}"
+            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
             async with self.bot.session.get(url_search, headers=headers, timeout=10) as r:
                 if r.status == 200:
                     search_data = await r.json()

@@ -279,7 +279,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         self, interaction: discord.Interaction, cibles: list, joueur: str, serveur: str, langue: str
     ):
         headers = await get_api_headers(custom_server=serveur)
-        safe_joueur = urllib.parse.quote(joueur)
+        safe_joueur = urllib.parse.quote(joueur, safe="")
         kids = list(set([c["kid"] for c in cibles]))
 
         kids_str = "%5B" + ",".join(f"%22{k}%22" for k in kids) + "%5D"
@@ -475,7 +475,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             2: t(langue, "fort_realm_ice", defaut="Glaces {e_dungeon2}"),
             3: t(langue, "fort_realm_peaks", defaut="Pics {e_dungeon3}"),
         }
-        safe_joueur = urllib.parse.quote(joueur)
+        safe_joueur = urllib.parse.quote(joueur, safe="")
         kids_str = "%5B" + ",".join(f"%22{k}%22" for k in kids_to_scan) + "%5D"
 
         cibles_dispo = []
@@ -1022,7 +1022,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         if not player_id:
             try:
                 async with self.bot.session.get(
-                    f"{self.base_api}/players/{urllib.parse.quote(player)}", headers=headers, timeout=8
+                    f"{self.base_api}/players/{urllib.parse.quote(player, safe='')}", headers=headers, timeout=8
                 ) as r:
                     if r.status == 200:
                         p_data = await r.json()

@@ -168,9 +168,14 @@ class ScanServeursCog(commands.Cog):
 
         cursor = None
         pages_count = 0
+        seen_cursors = set()
 
         while True:
             res = await self.fetch_export_page(session, server, cursor, obs_stats=obs_stats)
+            # A repeating cursor (or runaway paging) would loop forever: fail like a bad page, never save a partial scan.
+            if cursor in seen_cursors or pages_count > 2000:
+                res = None
+            seen_cursors.add(cursor)
 
             # Un scan partiel n'est jamais enregistré : il écraserait le dernier scan complet.
             if res is None or (pages_count == 0 and not res.get("players")):

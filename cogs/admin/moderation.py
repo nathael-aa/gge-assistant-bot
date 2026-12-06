@@ -51,7 +51,7 @@ class AdminModeration(commands.Cog):
             return await ctx.send(msg)
 
         try:
-            data = await load_blocks_async()
+            data = await load_blocks_async(strict=True)
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
             return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
@@ -81,7 +81,7 @@ class AdminModeration(commands.Cog):
         """[CACHÉE] !unban_cmd [command] : Débloque une commande globalement."""
 
         try:
-            data = await load_blocks_async()
+            data = await load_blocks_async(strict=True)
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
             return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
@@ -210,7 +210,7 @@ class AdminModeration(commands.Cog):
         """[CACHÉE] !ban_user [user] [command] [reason] : Restreint un utilisateur."""
 
         try:
-            data = await load_blocks_async()
+            data = await load_blocks_async(strict=True)
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
             return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
@@ -261,7 +261,7 @@ class AdminModeration(commands.Cog):
         """[CACHÉE] !unban_user [user] [command] : Lève la restriction d'un utilisateur."""
 
         try:
-            data = await load_blocks_async()
+            data = await load_blocks_async(strict=True)
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
             return await ctx.send("❌ Erreur de lecture des configurations de blocage.")

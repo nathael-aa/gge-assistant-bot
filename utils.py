@@ -229,6 +229,11 @@ def charger_langues():
             obs.record_error(source="utils", scope="load_locales", exception=e, cog="utils")
 
 
+def neutralize(text) -> str:
+    """Free text echoed in a public message: no mention can fire and no masked link `[x](url)` can render."""
+    return discord.utils.escape_mentions(str(text)).replace("](", "]​(")
+
+
 def t(langue: str, cle: str, defaut: str = None, **kwargs) -> str:
     langue_key = (langue or "fr").lower()
     dico_lang = cache_mngr.translations.get(langue_key, {})
@@ -596,6 +601,9 @@ def get_discord_timestamp(iso_str, style="R", langue="fr"):
 # ========================================
 
 
+_cache_reload_lock = asyncio.Lock()
+
+
 async def get_cached_data(serveur="E4K_FR1"):
     if len(cache_mngr.server_data) >= 1 and serveur not in cache_mngr.server_data:
         logger.info(f"🧹 [Cache] Anti-OOM : Vidage du cache mémoire complet pour charger {serveur}.")
@@ -641,25 +649,30 @@ async def get_cached_data(serveur="E4K_FR1"):
             return {}, None
 
     if time.time() - entry["last_refresh"] > 300:
-        players_data, entry["scan_date"] = await asyncio.to_thread(_lecture_lourde)
-        entry["players_data"] = players_data
-        entry["players"] = list(players_data.keys())
+        # One reload at a time: a scan is ~234 MB in memory (mem_limit 512m), so concurrent callers must wait
+        # for the first reload instead of each parsing their own copy.
+        async with _cache_reload_lock:
+            if time.time() - entry["last_refresh"] > 300:
+                entry["players_data"] = {}  # drop the previous copy before parsing the new one
+                players_data, entry["scan_date"] = await asyncio.to_thread(_lecture_lourde)
+                entry["players_data"] = players_data
+                entry["players"] = list(players_data.keys())
 
-        alliances_set = set()
-        alliance_members = {}
-        for p_name, p_info in players_data.items():
-            a_name = p_info.get("alliance") or p_info.get("alliance_name")
-            if isinstance(a_name, dict):
-                a_name = a_name.get("name")
-            if a_name and a_name not in ["Sans alliance", ""]:
-                alliances_set.add(a_name)
-                if a_name not in alliance_members:
-                    alliance_members[a_name] = []
-                alliance_members[a_name].append(p_name)
+                alliances_set = set()
+                alliance_members = {}
+                for p_name, p_info in players_data.items():
+                    a_name = p_info.get("alliance") or p_info.get("alliance_name")
+                    if isinstance(a_name, dict):
+                        a_name = a_name.get("name")
+                    if a_name and a_name not in ["Sans alliance", ""]:
+                        alliances_set.add(a_name)
+                        if a_name not in alliance_members:
+                            alliance_members[a_name] = []
+                        alliance_members[a_name].append(p_name)
 
-        entry["alliances"] = list(alliances_set)
-        entry["alliance_members"] = alliance_members
-        entry["last_refresh"] = time.time()
+                entry["alliances"] = list(alliances_set)
+                entry["alliance_members"] = alliance_members
+                entry["last_refresh"] = time.time()
 
     return entry
 
@@ -769,7 +782,7 @@ async def generer_rapport_alliance_embed(
     custom_server: str = None,
 ):
     headers = await get_api_headers(interaction=interaction, custom_server=custom_server)
-    safe_alliance = urllib.parse.quote(alliance_name)
+    safe_alliance = urllib.parse.quote(alliance_name, safe="")
 
     langue = "fr"
     serveur_cible = custom_server or "E4K_FR1"
@@ -1364,8 +1377,12 @@ async def async_json_dump(path, data, indent=4, ensure_ascii=False):
 # ==========================================
 
 
-async def load_json_async(path, default, scope="load_json"):
-    """Read a JSON state file under its lock; return `default` if it is missing or unreadable."""
+async def load_json_async(path, default, scope="load_json", strict=False):
+    """Read a JSON state file under its lock; return `default` if it is missing or unreadable.
+
+    `strict` re-raises a read error instead: use it when the caller rewrites the file, so a transient
+    read failure never turns into `default` being saved over the real data.
+    """
     async with get_file_lock(path):
         if os.path.exists(path):
             try:
@@ -1373,6 +1390,8 @@ async def load_json_async(path, default, scope="load_json"):
             except Exception as e:
                 logger.error(f"❌ [JSON] Erreur lecture {Path(path).name} : {e}")
                 obs.record_error(source="utils", scope=scope, exception=e, cog="utils")
+                if strict:
+                    raise
     return default
 
 
@@ -1381,11 +1400,24 @@ async def save_json_async(path, data, indent=4, ensure_ascii=True):
         await async_json_dump(path, data, indent=indent, ensure_ascii=ensure_ascii)
 
 
-async def load_blocks_async():
+_blocks_retry_after = 0.0
+
+
+async def load_blocks_async(strict=False):
+    """Block lists. `strict` (for the ban/unban commands, which rewrite the file) raises on an unreadable file."""
+    global _blocks_retry_after
     if cache_mngr.blocks is None:
-        cache_mngr.blocks = await load_json_async(
-            ADMINS_DIR / "blocks.json", {"global_commands": {}, "blocked_users": {}}, "load_blocks"
-        )
+        default = {"global_commands": {}, "blocked_users": {}}
+        if not strict and time.monotonic() < _blocks_retry_after:
+            return default
+        try:
+            cache_mngr.blocks = await load_json_async(ADMINS_DIR / "blocks.json", default, "load_blocks", strict=True)
+        except Exception:
+            if strict:
+                raise
+            # Not cached for good: bans apply again once the file is readable, retried every 30 s (not per interaction).
+            _blocks_retry_after = time.monotonic() + 30
+            return default
     return cache_mngr.blocks
 
 
@@ -1411,7 +1443,7 @@ async def save_pseudos_async(data):
 
 
 async def load_rivals_async():
-    return await load_json_async(JOUEURS_DIR / "rival_radar.json", {}, "load_rivals")
+    return await load_json_async(JOUEURS_DIR / "rival_radar.json", {}, "load_rivals", strict=True)
 
 
 async def save_rivals_async(data):
@@ -1481,7 +1513,7 @@ def migrate_radar_keys(data: dict) -> bool:
 
 
 async def load_surveillance_async():
-    data = await load_json_async(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance")
+    data = await load_json_async(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance", strict=True)
     data.setdefault("alliances", {})
     if migrate_radar_keys(data):
         await save_surveillance_async(data)

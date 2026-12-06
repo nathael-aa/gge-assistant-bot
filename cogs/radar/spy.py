@@ -294,7 +294,8 @@ class RadarSpyMixin:
                             base_data = await r_base.json()
                             polling = base_data.get("polling", {})
                             new_etag = polling.get("etag") or r_base.headers.get("ETag")
-                            interval = polling.get("recommended_interval_seconds", 60)
+                            # Bounded: an absurd upstream value would otherwise park this server's radar until the next restart.
+                            interval = min(max(polling.get("recommended_interval_seconds", 60), 20), 3600)
 
                             if new_etag:
                                 self.etags_cache[cache_key_server] = str(new_etag)
@@ -1018,11 +1019,16 @@ class RadarSpyMixin:
                 # Re-read: users may have (un)subscribed while this loop was fetching. Copy back only
                 # the tracking fields this loop writes, so their subscription changes are kept.
                 snapshot = data
-                data = await load_surveillance_async()
-                for kind, fields in RADAR_LOOP_FIELDS.items():
-                    for obj_id, fresh_info in data.get(kind, {}).items():
-                        old_info = snapshot.get(kind, {}).get(obj_id, {})
-                        fresh_info.update({k: old_info[k] for k in fields if k in old_info})
+                try:
+                    data = await load_surveillance_async()
+                except Exception:
+                    # Alerts already went out: save this cycle's state rather than resend them 20 s later.
+                    data = snapshot
+                else:
+                    for kind, fields in RADAR_LOOP_FIELDS.items():
+                        for obj_id, fresh_info in data.get(kind, {}).items():
+                            old_info = snapshot.get(kind, {}).get(obj_id, {})
+                            fresh_info.update({k: old_info[k] for k in fields if k in old_info})
 
             if self.users_to_purge:
                 for uid in self.users_to_purge:

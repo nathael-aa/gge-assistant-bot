@@ -55,7 +55,7 @@ class RoueRichessesCog(commands.Cog):
         session = self.bot.session
         base_api = "https://api.gge-tracker.com/api/v1"
         try:
-            async with session.get(f"{base_api}/players/{urllib.parse.quote(player)}", headers=headers, timeout=8) as r:
+            async with session.get(f"{base_api}/players/{urllib.parse.quote(player, safe='')}", headers=headers, timeout=8) as r:
                 if r.status != 200:
                     return await interaction.followup.send(
                         t(
@@ -207,7 +207,7 @@ class RoueRichessesCog(commands.Cog):
             async with session.get(f"{base_api}/woa/events?page=1", headers=headers, timeout=8) as r:
                 data = await r.json()
                 all_events = data.get("events", [])
-                total_pages = data.get("pagination", {}).get("total_pages", 1)
+                total_pages = min(data.get("pagination", {}).get("total_pages", 1), 50)
                 quartiles = (data.get("stats") or {}).get("top10_score_quartiles") or []
 
             if total_pages > 1:
@@ -336,7 +336,7 @@ class RoueRichessesCog(commands.Cog):
 
                 woa_base_data = await r.json()
                 latest_date_str = woa_base_data["events"][0]["date"]
-                encoded_date = urllib.parse.quote(latest_date_str)
+                encoded_date = urllib.parse.quote(latest_date_str, safe="")
 
             async with session.get(
                 f"{base_api}/woa/events/date/{encoded_date}?page=1", headers=headers, timeout=8

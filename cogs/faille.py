@@ -15,6 +15,7 @@ from utils import (
     division_arrow,
     get_api_headers,
     get_server_config,
+    neutralize,
     setup_embed_footer,
     t,
 )
@@ -136,7 +137,7 @@ class FailleCog(commands.Cog):
                                 t(
                                     langue,
                                     "rift_search_none",
-                                    ali=alliance,
+                                    ali=neutralize(alliance),
                                     defaut=f"{icon} The alliance **{alliance}** was not found in the current Rift event.",
                                 )
                             )
@@ -170,7 +171,7 @@ class FailleCog(commands.Cog):
                     alliances.extend(data.get("event", {}).get("alliances", []))
 
                     pagination = data.get("pagination", {})
-                    total_api_pages = pagination.get("total_pages", 1)
+                    total_api_pages = min(pagination.get("total_pages", 1), 100)
                     current_api_page += 1
             except Exception as e:
                 logger.error(f"❌ [Faille] Erreur lors de la pagination Rift : {e}")
@@ -289,7 +290,7 @@ class FailleCog(commands.Cog):
                             t(
                                 langue,
                                 "rift_search_none",
-                                ali=alliance,
+                                ali=neutralize(alliance),
                                 defaut=f"{{e_information}} The alliance **{alliance}** was not found in the current event.",
                             )
                         )

@@ -750,7 +750,7 @@ class CibleCog(commands.Cog):
 
         async def main_castle_coords(name):
             """Main castle (kingdom 0, type 1). castle/search spends the game-command quota (600/day)."""
-            coords_url = f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(name)}"
+            coords_url = f"https://api.gge-tracker.com/api/v1/castle/search/{urllib.parse.quote(name, safe='')}"
             async with session_active.get(coords_url, headers=headers, timeout=5) as r:
                 if r.status == 200:
                     c_data = await r.json()
@@ -769,7 +769,7 @@ class CibleCog(commands.Cog):
             return None, None
 
         try:
-            search_url = f"https://api.gge-tracker.com/api/v1/players/{urllib.parse.quote(origin_player)}"
+            search_url = f"https://api.gge-tracker.com/api/v1/players/{urllib.parse.quote(origin_player, safe='')}"
             async with session_active.get(search_url, headers=headers, timeout=5) as r:
                 if r.status == 200:
                     p_data = await r.json()

@@ -29,6 +29,7 @@ from utils import (
     load_json_async,
     load_pseudos_async,
     load_rivals_async,
+    neutralize,
     prompt_vote_if_lucky,
     save_pseudos_async,
     save_rivals_async,
@@ -178,7 +179,7 @@ class EvenementsCog(commands.Cog):
                 t(
                     langue,
                     "ev_err_player_local",
-                    player=player,
+                    player=neutralize(player),
                     defaut=f"{{e_error}} Joueur **{player}** introuvable dans le cache local.",
                 )
             )
@@ -786,7 +787,7 @@ class EvenementsCog(commands.Cog):
                     """Latest event score; None when the API fails, since 0 would pass for a real score."""
                     try:
                         async with session.get(
-                            f"{base_api}/players/{urllib.parse.quote(pseudo)}", headers=headers, timeout=5
+                            f"{base_api}/players/{urllib.parse.quote(pseudo, safe='')}", headers=headers, timeout=5
                         ) as r:
                             if r.status != 200:
                                 return None

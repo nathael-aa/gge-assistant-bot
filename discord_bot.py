@@ -391,7 +391,8 @@ class GGEAssistantBot(commands.Bot):
 
         self.add_view(WelcomeView())
 
-        self.web_app = web.Application()
+        # A top.gg vote payload is tiny; the 1 MiB default only helps whoever floods the unauthenticated port.
+        self.web_app = web.Application(client_max_size=64 * 1024)
         self.web_app.router.add_post("/dblwebhook", self.vote_handler)
         self.web_app.router.add_get("/", self.health_handler)
         self.web_runner = web.AppRunner(self.web_app)
@@ -803,6 +804,11 @@ class GGEAssistantBot(commands.Bot):
             return web.Response(status=503, text="Webhook not configured")
 
         signature_header = request.headers.get("x-topgg-signature")
+        # Reject before reading the body, and never log the headers: unsigned traffic is the cheap flood on this open port.
+        if not signature_header:
+            logger.warning("❌ [Webhook] Requête refusée (absence de signature v1).")
+            obs.record_vote(accepted=False, reject_reason="missing_auth", signature_version="none")
+            return web.Response(status=401, text="Missing auth")
 
         try:
             raw_body = await request.text()
@@ -811,41 +817,33 @@ class GGEAssistantBot(commands.Bot):
             obs.record_error(source="webhook", scope="topgg_body", exception=e, cog="core")
             return web.Response(status=400, text="Unreadable body")
 
-        if signature_header:
-            try:
-                parts = dict(part.split("=") for part in signature_header.split(","))
-                message = f"{parts.get('t')}.{raw_body}".encode()
-                expected_sig = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
-                if not hmac.compare_digest(expected_sig, parts.get("v1")):
-                    logger.warning("❌ [Webhook] Signature v1 invalide.")
-                    obs.record_vote(accepted=False, reject_reason="bad_signature_v1", signature_version="v1")
-                    return web.Response(status=401, text="Signature invalide")
-                # Reject replays of an old signed request (t may be in seconds or milliseconds).
-                sig_ts = int(parts["t"])
-                if sig_ts > 10**12:
-                    sig_ts //= 1000
-                if abs(time.time() - sig_ts) > 300:
-                    logger.warning("❌ [Webhook] Signature v1 expirée (rejeu ?).")
-                    obs.record_vote(accepted=False, reject_reason="stale_signature_v1", signature_version="v1")
-                    return web.Response(status=401, text="Signature expirée")
-            except Exception as e:
-                logger.error(f"❌ [Webhook] Erreur calcul signature v1 : {e}")
-                obs.record_error(source="webhook", scope="topgg_sig", exception=e, cog="core")
-                obs.record_vote(accepted=False, reject_reason="invalid_signature_format", signature_version="v1")
-                return web.Response(status=400, text="Erreur de calcul v1")
-
-        else:
-            logger.warning(f"❌ [Webhook] Requête refusée (absence de signature v1). Headers : {request.headers}")
-            obs.record_vote(accepted=False, reject_reason="missing_auth", signature_version="none")
-            return web.Response(status=401, text="Missing auth")
+        try:
+            parts = dict(part.split("=") for part in signature_header.split(","))
+            message = f"{parts.get('t')}.{raw_body}".encode()
+            expected_sig = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(expected_sig, parts.get("v1")):
+                logger.warning("❌ [Webhook] Signature v1 invalide.")
+                obs.record_vote(accepted=False, reject_reason="bad_signature_v1", signature_version="v1")
+                return web.Response(status=401, text="Signature invalide")
+            # Reject replays of an old signed request (t may be in seconds or milliseconds).
+            sig_ts = int(parts["t"])
+            if sig_ts > 10**12:
+                sig_ts //= 1000
+            if abs(time.time() - sig_ts) > 300:
+                logger.warning("❌ [Webhook] Signature v1 expirée (rejeu ?).")
+                obs.record_vote(accepted=False, reject_reason="stale_signature_v1", signature_version="v1")
+                return web.Response(status=401, text="Signature expirée")
+        except Exception as e:
+            logger.error(f"❌ [Webhook] Erreur calcul signature v1 : {e}")
+            obs.record_error(source="webhook", scope="topgg_sig", exception=e, cog="core")
+            obs.record_vote(accepted=False, reject_reason="invalid_signature_format", signature_version="v1")
+            return web.Response(status=400, text="Erreur de calcul v1")
 
         try:
             payload = json.loads(raw_body)
         except Exception:
             logger.error("❌ [Webhook] JSON invalide.")
-            obs.record_vote(
-                accepted=False, reject_reason="invalid_json", signature_version="v1" if signature_header else "v0"
-            )
+            obs.record_vote(accepted=False, reject_reason="invalid_json", signature_version="v1")
             return web.Response(status=400, text="Invalid JSON")
 
         if "data" in payload:
@@ -866,6 +864,13 @@ class GGEAssistantBot(commands.Bot):
             return web.Response(status=400, text="Missing user ID")
 
         webhook_votes = os.getenv("WEBHOOK_VOTES")
+
+        VOTES_FILE = JOUEURS_DIR / "votes.json"
+        try:
+            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes", strict=True)
+        except Exception:
+            # Unreadable: 503 so top.gg retries, before any notification, instead of saving a list built from nothing.
+            return web.Response(status=503, text="Votes unavailable")
 
         obs.record_vote(
             user_id=int(user_id) if str(user_id).isdigit() else 0,
@@ -893,9 +898,6 @@ class GGEAssistantBot(commands.Bot):
                     self.loop.create_task(webhook.send(embed=embed, username="GGE Top.gg 🏆"))
                 except Exception as e:
                     logger.warning(f"⚠️ [Webhook] Impossible d'envoyer la notification de vote admin : {e}")
-
-        VOTES_FILE = JOUEURS_DIR / "votes.json"
-        votes_data = await load_json_async(VOTES_FILE, {}, "load_votes")
 
         now = datetime.now()
         votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
@@ -977,7 +979,7 @@ class GGEAssistantBot(commands.Bot):
                 obs.record_error(source="task", scope="sync_topgg_fetch", exception=e, cog="core")
                 return
 
-            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes")
+            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes", strict=True)
 
             # Top.gg lists its last 1000 voters with no vote date: only add voters the webhook missed.
             # Expired entries are kept, otherwise an old vote would be renewed into a new 7-day shield.
@@ -1037,6 +1039,8 @@ class GGEAssistantBot(commands.Bot):
 
                         if name_elem is not None and name_elem.text:
                             name = name_elem.text.strip()
+                            if not name or "/" in name or "\\" in name or ".." in name:
+                                continue  # the name becomes a folder and a URL segment: never accept a path-like one
                             is_enabled = (
                                 (enabled_elem.text.strip().lower() == "true")
                                 if (enabled_elem is not None and enabled_elem.text)
@@ -1326,7 +1330,9 @@ class GGEAssistantBot(commands.Bot):
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError):
         """Le filet de sécurité #3 : Pour tes commandes d'administration classiques (!commande)."""
 
-        if isinstance(error, commands.CommandNotFound):
+        # CheckFailure = a non-owner typed an admin `!command`: not a crash, and it must not ping the system webhook.
+        # `type(...) is`: only the plain failure of cog_check; BotMissingPermissions and friends are real problems.
+        if isinstance(error, commands.CommandNotFound) or type(error) is commands.CheckFailure:
             return
 
         tb_str = "".join(traceback.format_exception(type(error), error, error.__traceback__))

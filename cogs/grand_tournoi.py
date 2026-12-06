@@ -15,6 +15,7 @@ from utils import (
     division_arrow,
     get_api_headers,
     get_server_config,
+    neutralize,
     setup_embed_footer,
     t,
 )
@@ -135,7 +136,7 @@ class GrandTournoiCog(commands.Cog):
                                 t(
                                     langue,
                                     "gt_search_none",
-                                    ali=alliance,
+                                    ali=neutralize(alliance),
                                     defaut=f"{icon} The alliance **{alliance}** was not found in the current tournament.",
                                 )
                             )
@@ -169,7 +170,7 @@ class GrandTournoiCog(commands.Cog):
                     alliances.extend(data.get("event", {}).get("alliances", []))
 
                     pagination = data.get("pagination", {})
-                    total_api_pages = pagination.get("total_pages", 1)
+                    total_api_pages = min(pagination.get("total_pages", 1), 100)
                     current_api_page += 1
             except Exception as e:
                 logger.error(f"❌ [GrandTournoi] Erreur lors de la pagination GT : {e}")
@@ -290,7 +291,7 @@ class GrandTournoiCog(commands.Cog):
                             t(
                                 langue,
                                 "gt_search_none",
-                                ali=alliance,
+                                ali=neutralize(alliance),
                                 defaut=f"{{e_information}} The alliance **{alliance}** was not found in the current tournament.",
                             )
                         )

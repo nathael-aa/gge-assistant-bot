@@ -271,7 +271,7 @@ class AlliancesCog(commands.Cog):
         serveur = headers.get("gge-server", "E4K_FR1")
         api_url = "https://api.gge-tracker.com/api/v1"
 
-        safe_name = quote(str(alliance_name))
+        safe_name = quote(str(alliance_name), safe="")
         search_url = f"{api_url}/alliances/name/{safe_name}"
 
         session = self.bot.session
@@ -399,7 +399,7 @@ class AlliancesCog(commands.Cog):
         date_limite = discord.utils.utcnow() - timedelta(days=days)
 
         headers = await get_api_headers(interaction)
-        safe_alliance = quote(alliance_name)
+        safe_alliance = quote(alliance_name, safe="")
         lbl_date = t(langue, "guerre_lbl_date_data", defaut="⏱️ **Données datées de :**")
 
         session = self.bot.session
@@ -591,7 +591,7 @@ class AlliancesCog(commands.Cog):
         langue, serveur = await get_server_config(interaction)
         headers = await get_api_headers(interaction)
 
-        safe_alliance = quote(alliance_name)
+        safe_alliance = quote(alliance_name, safe="")
         url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{safe_alliance}"
 
         try:
@@ -784,7 +784,7 @@ class AlliancesCog(commands.Cog):
                 t(langue, "prof_desc_err_tech", defaut="{e_error} Erreur système (Session fermée).")
             )
 
-        safe_alliance = quote(str(alliance_name))
+        safe_alliance = quote(str(alliance_name), safe="")
         alliance_id = None
 
         try:

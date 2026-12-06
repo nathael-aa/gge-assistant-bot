@@ -13,6 +13,7 @@ from utils import (
     build_ggetracker_url,
     get_api_headers,
     get_server_config,
+    neutralize,
     setup_embed_footer,
     t,
 )
@@ -89,7 +90,7 @@ class KingdomsLeagueCog(commands.Cog):
                 t(
                     langue,
                     "kl_no_match",
-                    name=search,
+                    name=neutralize(search),
                     defaut=f"{{e_information}} No **{search}** in the Kingdoms League ranking.",
                 )
             )
