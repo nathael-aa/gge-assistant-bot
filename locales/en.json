@@ -862,6 +862,7 @@
     "welcome_step3_desc": "Use </server-setup:0> to interactively configure all your server alerts, channels, and pings in one place (Admins only).",
     "welcome_step3_title": "{e_three} Server Setup",
     "welcome_title": "{e_castle1} Thanks for adding GGE Assistant!",
+    "wizard_amount_hint": "*Short forms work: `k` = thousand, `M` = million, `B` = billion (`500k`, `1.5M`, `10M`).*",
     "wizard_btn_alli_off": "Alliance: Not required",
     "wizard_btn_alli_on": "Alliance: Mandatory",
     "wizard_btn_back": "Back",

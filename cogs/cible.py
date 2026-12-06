@@ -813,6 +813,13 @@ class TargetWizard(GuardedView):
             b_close.callback = close_cb
             self.add_item(b_close)
 
+        if self.step in (2, 4, 5, 6):  # might, honor, glory, loot: amounts that can be typed short
+            embed.description += "\n\n" + t(
+                self.langue,
+                "wizard_amount_hint",
+                defaut="*Short forms work: `k` = thousand, `M` = million, `B` = billion (`500k`, `1.5M`, `10M`).*",
+            )
+
         if initial:
             await interaction.response.send_message(content=content, embed=embed, view=self, ephemeral=True)
             self.message = await interaction.original_response()
