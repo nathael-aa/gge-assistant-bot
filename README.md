@@ -55,8 +55,7 @@
 .
 ├── assets
 │   ├── emojis
-│   ├── github_bannieres
-│   └── profile_pictures
+│   └── images
 ├── cogs
 │   ├── admin
 │   │   ├── __init__.py
@@ -121,6 +120,7 @@
 │   ├── test_rival_alert.py
 │   ├── test_scan_partial.py
 │   ├── test_scan_save.py
+│   ├── test_security_hardening.py
 │   └── test_storm_active_alerts.py
 ├── Dockerfile
 ├── LICENSE
@@ -134,7 +134,7 @@
 ├── ruff.toml
 └── utils.py
 
-14 directories, 67 files
+13 directories, 68 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
