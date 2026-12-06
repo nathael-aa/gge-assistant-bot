@@ -286,6 +286,7 @@ def build_target(p: dict, ctx: ScanContext):
     if not places and ctx.mode != "main":
         return None
     return {
+        "id": p.get("player_id") or name,
         "name": name,
         "alliance": alliance,
         "lvl": level,
@@ -299,6 +300,22 @@ def build_target(p: dict, ctx: ScanContext):
         "wall_warning": any(word in alliance.lower() for word in WALL_WORDS),
         "peace_disabled_at": p.get("peace_disabled_at", "null"),
     }
+
+
+def pick_targets(candidates: list, seen: set, limit: int = SHOWN_TARGETS) -> list:
+    """`limit` random targets, the ones no earlier scan of this message showed first. `seen` is updated in place.
+
+    When fewer than `limit` fresh ones are left the round starts over: seen is emptied and topped up with old ones."""
+    fresh = [c for c in candidates if c["id"] not in seen]
+    random.shuffle(fresh)
+    picked = fresh[:limit]
+    if len(picked) < limit:
+        seen.clear()
+        old = [c for c in candidates if c not in picked]
+        random.shuffle(old)
+        picked += old[: limit - len(picked)]
+    seen.update(c["id"] for c in picked)
+    return picked
 
 
 # =======================================================
@@ -890,9 +907,10 @@ class TargetWizard(GuardedView):
 
 
 class CiblePaginationView(GuardedView):
-    def __init__(self, cog, attacker, sort_by, target_alliance, embeds, langue="en", owner_id=None):
+    def __init__(self, cog, attacker, sort_by, target_alliance, embeds, langue="en", owner_id=None, seen=None):
         super().__init__(timeout=3600)
         self.cog = cog
+        self.seen = seen if seen is not None else set()  # players already shown by this message's scans
         self.attacker = attacker
         self.sort_by = sort_by
         self.target_alliance = target_alliance
@@ -974,9 +992,7 @@ class CiblePaginationView(GuardedView):
         msg = t(self.langue, "target_lbl_calc_rerun", defaut="Launching a new radar scan...")
         await interaction.response.edit_message(content=msg, embed=None, view=self)
 
-        await self.cog._execute_cible(
-            interaction, self.attacker, self.sort_by, self.target_alliance, message_to_edit=interaction.message
-        )
+        await self.cog._execute_cible(interaction, self.attacker, self.sort_by, self.target_alliance, seen=self.seen)
 
 
 class CibleCog(commands.Cog):
@@ -1095,8 +1111,9 @@ class CibleCog(commands.Cog):
         origin_player: str,
         sort_by: str = "aleatoire",
         target_alliance: str = None,
-        message_to_edit=None,
+        seen: set | None = None,
     ):
+        seen = seen if seen is not None else set()  # players the earlier scans of this message already showed
         langue, serveur = await get_server_config(interaction)
 
         user_rules = await self.get_target_rules(str(interaction.user.id)) or {}
@@ -1117,8 +1134,9 @@ class CibleCog(commands.Cog):
 
         headers = await get_api_headers(custom_server=serveur)
         session_active = self.bot.session
-        # Message edit or first answer, the two take the same arguments
-        reply = message_to_edit.edit if message_to_edit else interaction.edit_original_response
+        # Also right for a button click (the message its first answer edited): unlike Message.edit it needs no access to
+        # the channel, which the bot does not always have.
+        reply = interaction.edit_original_response
 
         loading_title = t(langue, "target_load_title", defaut="📡 GGE-Tracker Radar Scan...")
         loading_embed = discord.Embed(title=loading_title, color=discord.Color.orange())
@@ -1289,8 +1307,8 @@ class CibleCog(commands.Cog):
                 target = build_target(p, ctx)
                 if target:
                     final_targets.append(target)
-            if len(final_targets) >= ENOUGH_CANDIDATES:
-                break
+            if sum(c["id"] not in seen for c in final_targets) >= ENOUGH_CANDIDATES:
+                break  # only new players count, so a rerun reads on instead of drawing from the same few
             if mode != "worlds" and len(players) < PAGE_SIZE:
                 break  # last page
             last_dist = float(players[-1].get("calculated_distance") or 0)
@@ -1303,8 +1321,7 @@ class CibleCog(commands.Cog):
             )
             return await reply(content=empty_msg, embed=None, view=None)
 
-        random.shuffle(final_targets)
-        best_targets = final_targets[:SHOWN_TARGETS]
+        best_targets = pick_targets(final_targets, seen)
         best_targets.sort(key=lambda x: (x["dist"] is None, x["dist"] or 0))
 
         actualisation_dt = discord.utils.utcnow()
@@ -1464,7 +1481,7 @@ class CibleCog(commands.Cog):
             embeds.append(embed)
 
         view = CiblePaginationView(
-            self, origin_player, sort_by, target_alliance, embeds, langue, owner_id=interaction.user.id
+            self, origin_player, sort_by, target_alliance, embeds, langue, owner_id=interaction.user.id, seen=seen
         )
         view.message = await reply(content=None, embed=embeds[0], view=view)
 

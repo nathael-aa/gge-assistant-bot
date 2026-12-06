@@ -18,6 +18,7 @@ from cogs.cible import (
     main_castle_of,
     parse_amount,
     parse_castle_rows,
+    pick_targets,
     read_every_page,
     split_level,
 )
@@ -333,3 +334,24 @@ def test_worlds_mode_uses_the_table_and_measures_only_inside_the_same_kingdom():
 def test_alliance_wall_warning():
     assert build_target(player(alliance_name="Repos total"), make_ctx("main"))["wall_warning"] is True
     assert build_target(player(), make_ctx("main"))["wall_warning"] is False
+
+
+def test_a_rerun_never_shows_a_player_the_earlier_scans_showed():
+    pool = [{"id": i} for i in range(25)]
+    seen: set = set()
+    first, second = pick_targets(pool, seen), pick_targets(pool, seen)
+    assert len(first) == len(second) == 10
+    assert not {c["id"] for c in first} & {c["id"] for c in second}
+    assert seen == {c["id"] for c in first + second}
+
+
+def test_when_the_pool_runs_out_the_round_starts_over_without_duplicates():
+    pool = [{"id": i} for i in range(25)]
+    seen: set = set()
+    pick_targets(pool, seen)
+    pick_targets(pool, seen)
+    third = pick_targets(pool, seen)  # only 5 fresh players left: filled up with already shown ones
+    assert len(third) == 10
+    assert len({c["id"] for c in third}) == 10
+    assert seen == {c["id"] for c in third}
+    assert len(pick_targets([{"id": 1}, {"id": 2}], set())) == 2  # fewer players than the limit: all of them
