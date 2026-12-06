@@ -1,11 +1,15 @@
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from cogs import cible
 from cogs.cible import (
+    LOOKUP_BATCH,
+    OUTER_ENOUGH,
+    OUTER_LOOKUPS,
     CastleTable,
     CibleCog,
     ScanContext,
@@ -14,12 +18,16 @@ from cogs.cible import (
     first_index_at_distance,
     format_level,
     join_level,
+    left_recently,
     level_param,
     main_castle_of,
+    outer_candidates,
     parse_amount,
     parse_castle_rows,
+    passes_list_filters,
     pick_targets,
     read_every_page,
+    read_outer_targets,
     split_level,
 )
 
@@ -361,3 +369,90 @@ def test_when_the_pool_runs_out_the_round_starts_over_without_duplicates():
     assert len({c["id"] for c in third}) == 10
     assert seen == {c["id"] for c in third}
     assert len(pick_targets([{"id": 1}, {"id": 2}], set())) == 2  # fewer players than the limit: all of them
+
+
+# ---------------------------------------------------------------- another kingdom, from the castle table
+def outer_table():
+    return CastleTable(
+        rows_of(
+            castle_line("1", "Near", 2, 50, 70, 12),
+            castle_line("2", "Far", 2, 90, 70, 12),
+            castle_line("3", "Mid", 2, 60, 70, 12),
+            castle_line("4", "Elsewhere", 3, 50, 60, 12),
+        ),
+        None,
+        0.0,
+    )
+
+
+def test_outer_candidates_are_the_holders_of_that_kingdom_nearest_first():
+    table, no_limit = outer_table(), dict(NO_LIMITS)
+    assert outer_candidates(table, 2, [(50, 60)], no_limit) == ["Near", "Mid", "Far"]  # 10, 14.1 and 41.2 leagues
+    assert outer_candidates(table, 2, [(50, 60)], {**no_limit, "dist_max": 20}) == ["Near", "Mid"]
+    assert sorted(outer_candidates(table, 2, None, {**no_limit, "dist_max": 20})) == ["Far", "Mid", "Near"]  # no limit
+    assert outer_candidates(table, 3, None, no_limit) == ["Elsewhere"]
+    assert outer_candidates(table, 4, None, no_limit) == []
+
+
+def test_a_lone_profile_gets_the_filters_the_list_applies_on_the_server():
+    ctx, future, past = make_ctx("ice"), "2999-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z"
+    assert passes_list_filters(player(peace_disabled_at=future), ctx)
+    ctx.show_doves = False
+    assert not passes_list_filters(player(peace_disabled_at=future), ctx)
+    assert passes_list_filters(player(peace_disabled_at=past), ctx) and passes_list_filters(player(), ctx)
+    ctx.only_with_alliance = True
+    assert not passes_list_filters(player(alliance_name=""), ctx)
+    ctx.target_alliance = "some alliance"
+    assert passes_list_filters(player(), ctx) and not passes_list_filters(player(alliance_name="Other"), ctx)
+
+
+def test_left_recently_needs_no_alliance_and_a_recent_departure():
+    def left(days_ago, **fields):
+        date = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+        history = [{"old_alliance_id": "9", "new_alliance_id": None, "date": date}]
+        return {"alliance_name": None, "alliance_history": history, **fields}
+
+    assert left_recently(left(3), 7) and not left_recently(left(20), 7)
+    assert not left_recently(left(3, alliance_name="Wolves"), 7)
+    assert not left_recently({"alliance_name": None, "alliance_history": []}, 7)
+    ctx = make_ctx("ice")
+    ctx.left_days = 7
+    assert passes_list_filters(left(3), ctx) and not passes_list_filters(left(20), ctx)
+
+
+def test_outer_search_reads_profiles_until_enough_new_players_pass(monkeypatch):
+    monkeypatch.setattr(cible, "LOOKUP_PAUSE", 0)
+    rows = [castle_line(str(i), f"P{i}", 2, 50, 60 + i, 12) for i in range(80)]
+    ctx = make_ctx("ice", table=CastleTable(rows_of(*rows), None, 0.0))
+    asked = []
+
+    async def lookup(name):
+        asked.append(name)
+        return player(name, player_id=name[1:]), True
+
+    names = [f"P{i}" for i in range(80)]
+    targets = asyncio.run(read_outer_targets(names, lookup, ctx, set()))
+    assert OUTER_ENOUGH <= len(targets) < OUTER_ENOUGH + LOOKUP_BATCH and len(asked) == len(targets)
+    # players an earlier scan showed come along but do not count: the search reads further
+    seen = {str(i) for i in range(10)}
+    targets = asyncio.run(read_outer_targets(names, lookup, ctx, seen))
+    assert sum(t["id"] not in seen for t in targets) >= OUTER_ENOUGH
+    assert len(targets) >= OUTER_ENOUGH + len(seen)
+
+
+def test_outer_search_stops_after_too_many_requests_but_cached_profiles_are_free(monkeypatch):
+    monkeypatch.setattr(cible, "LOOKUP_PAUSE", 0)
+    names, asked = [f"N{i}" for i in range(200)], []
+
+    def lookup_returning(requested):
+        async def lookup(name):
+            asked.append(name)
+            return None, requested
+
+        return lookup
+
+    asyncio.run(read_outer_targets(names, lookup_returning(True), make_ctx("ice"), set()))
+    assert OUTER_LOOKUPS <= len(asked) < OUTER_LOOKUPS + LOOKUP_BATCH
+    asked.clear()
+    asyncio.run(read_outer_targets(names, lookup_returning(False), make_ctx("ice"), set()))
+    assert len(asked) == len(names)

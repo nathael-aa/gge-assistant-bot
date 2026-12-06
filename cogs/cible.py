@@ -44,7 +44,14 @@ MAIN_CASTLE, OUTPOST = 1, 4  # castle_type values of the API
 PAGE_SIZE = 100  # players per /players page (API maximum)
 MAX_PAGES = 6  # pages read for one search
 OUTPOST_MAX_PAGES = 50  # outposts search reads every castle holder (about 4,300 on a big server)
-OUTER_MAX_PAGES = 12  # random pages for another kingdom; Storm Islands has a castle for only one player in five
+# Another kingdom starts from the castle table (the /players list barely knows those players) and asks for the profile of
+# each candidate, which costs API quota: cached profiles are free, the others are paced.
+OUTER_ENOUGH = 15  # stop once this many new players pass every rule
+OUTER_LOOKUPS = 45  # ...or after this many profile requests
+LOOKUP_BATCH = 3  # profile requests at the same time
+LOOKUP_PAUSE = 0.5  # seconds between two batches: the API allows 30 requests per 5 s, shared with every command
+PROFILE_TTL = 600  # seconds a fetched profile is reused
+PROFILE_CACHE_MAX = 3000
 ENOUGH_CANDIDATES = 60  # stop reading pages once this many players pass every filter
 SHOWN_TARGETS = 10
 PLACES_SHOWN = 4  # outposts / other-kingdom castles listed under a target
@@ -109,15 +116,21 @@ async def download_castle_rows(session, headers, etag=None):
 class CastleTable:
     """Every castle of one server indexed by owner: player_id -> ((kingdom, x, y, type), ...)."""
 
-    __slots__ = ("by_player", "by_name", "etag", "fetched_at", "full_at", "used_at")
+    __slots__ = ("by_player", "by_name", "by_kingdom", "names", "etag", "fetched_at", "full_at", "used_at")
 
     def __init__(self, rows, etag, now):
         acc: dict[str, list] = {}
         self.by_name: dict[str, str] = {}
+        self.names: dict[str, str] = {}  # player_id -> name
         for player_id, name, kingdom, x, y, ctype in rows:
             acc.setdefault(player_id, []).append((kingdom, x, y, ctype))
             self.by_name[name.lower()] = player_id
+            self.names[player_id] = name
         self.by_player = {pid: tuple(castles) for pid, castles in acc.items()}
+        self.by_kingdom: dict[int, list[str]] = {}  # kingdom -> ids of the players holding a castle there
+        for pid, castles in self.by_player.items():
+            for kingdom in {c[0] for c in castles}:
+                self.by_kingdom.setdefault(kingdom, []).append(pid)
         self.etag = etag
         self.fetched_at = self.full_at = self.used_at = now
 
@@ -228,6 +241,27 @@ class ScanContext:
     a_castles: dict  # his castles per kingdom: kingdom -> [(x, y), ...]
     table: CastleTable | None
     excluded: list  # lower-case names of the alliances to leave out
+    # What /players filters on its own side; a profile fetched alone needs them checked here (passes_list_filters)
+    show_doves: bool = True
+    only_with_alliance: bool = False
+    target_alliance: str | None = None
+    left_days: int = -1  # no alliance now, left one within this many days
+
+
+def kingdom_places(castles, kingdom, mine, cfg) -> list:
+    """[(kingdom, castle_type, x, y, distance or None)] of one kingdom among (kingdom, x, y, type) tuples, nearest first.
+
+    Measured from `mine` (my castles there) and kept inside the distance limits. Without a castle of mine there is no
+    distance, so nothing to limit."""
+    places = []
+    for k, x, y, ctype in castles:
+        if k != kingdom:
+            continue
+        d = min(castle_distance(m, (x, y)) for m in mine) if mine else None
+        if d is None or not out_of_range(d, cfg["dist_min"], cfg["dist_max"]):
+            places.append((k, ctype, x, y, d))
+    places.sort(key=lambda c: (c[4] is None, c[4] or 0))
+    return places
 
 
 def build_target(p: dict, ctx: ScanContext):
@@ -276,15 +310,8 @@ def build_target(p: dict, ctx: ScanContext):
         dist = places[0][4] if places else 0
     else:  # one of the other kingdoms: his castle there, measured from mine in the same kingdom
         kingdom = OUTER_KINGDOMS[ctx.mode]
-        mine = ctx.a_castles.get(kingdom)  # without a castle of mine there, no distance (and nothing to limit)
-        places = []
-        for k, x, y, ctype in ctx.table.castles_of(p.get("player_id"), name) if ctx.table else ():
-            if k != kingdom:
-                continue
-            d = min(castle_distance(m, (x, y)) for m in mine) if mine else None
-            if d is None or not out_of_range(d, cfg["dist_min"], cfg["dist_max"]):
-                places.append((k, ctype, x, y, d))
-        places.sort(key=lambda c: (c[4] is None, c[4] or 0))
+        castles = ctx.table.castles_of(p.get("player_id"), name) if ctx.table else ()
+        places = kingdom_places(castles, kingdom, ctx.a_castles.get(kingdom), cfg)
         dist = places[0][4] if places else None
 
     if not places and ctx.mode != "main":
@@ -320,6 +347,77 @@ def pick_targets(candidates: list, seen: set, limit: int = SHOWN_TARGETS) -> lis
         picked += old[: limit - len(picked)]
     seen.update(c["id"] for c in picked)
     return picked
+
+
+def parse_time(text):
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def under_dove(peace_disabled_at) -> bool:
+    """True while the protection of a player (his dove) is still active."""
+    moment = parse_time(peace_disabled_at)
+    return bool(moment and moment > discord.utils.utcnow())
+
+
+def left_recently(profile: dict, days: int) -> bool:
+    """No alliance now, and the last time he left one (alliance_history, newest first) was within `days` days."""
+    if profile.get("alliance_name"):
+        return False
+    for event in profile.get("alliance_history") or []:
+        if event.get("new_alliance_id") is None:
+            moment = parse_time(event.get("date"))
+            return bool(moment and (discord.utils.utcnow() - moment).days <= days)
+    return False
+
+
+def passes_list_filters(profile: dict, ctx: ScanContext) -> bool:
+    """What /players filters on the server, checked on a profile fetched on its own."""
+    alliance = str(profile.get("alliance_name") or "")
+    if ctx.only_with_alliance and not alliance:
+        return False
+    if ctx.target_alliance and alliance.lower() != ctx.target_alliance.lower():
+        return False
+    if not ctx.show_doves and under_dove(profile.get("peace_disabled_at")):
+        return False
+    return ctx.left_days == -1 or left_recently(profile, ctx.left_days)
+
+
+def outer_candidates(table: CastleTable, kingdom: int, mine, cfg: dict) -> list[str]:
+    """Names of the players holding a castle in `kingdom` inside the distance limits.
+
+    Nearest first when I have a castle there to measure from, in random order otherwise."""
+    found = []
+    for pid in table.by_kingdom.get(kingdom, ()):
+        places = kingdom_places(table.by_player[pid], kingdom, mine, cfg)
+        if places:
+            found.append((places[0][4], table.names[pid]))
+    if mine:
+        found.sort()
+    else:
+        random.shuffle(found)
+    return [name for _, name in found]
+
+
+async def read_outer_targets(names: list[str], lookup, ctx: ScanContext, seen: set) -> list:
+    """The profile of each name, in order, until OUTER_ENOUGH new players pass every rule or OUTER_LOOKUPS requests are made.
+
+    `lookup(name)` returns (profile or None, True when it took an API request)."""
+    targets, fresh, requests = [], 0, 0
+    for i in range(0, len(names), LOOKUP_BATCH):
+        if fresh >= OUTER_ENOUGH or requests >= OUTER_LOOKUPS:
+            break
+        answers = await asyncio.gather(*(lookup(name) for name in names[i : i + LOOKUP_BATCH]))
+        for profile, requested in answers:
+            requests += requested
+            if profile and passes_list_filters(profile, ctx) and (target := build_target(profile, ctx)):
+                targets.append(target)
+                fresh += target["id"] not in seen
+        if any(requested for _, requested in answers):
+            await asyncio.sleep(LOOKUP_PAUSE)
+    return targets
 
 
 # =======================================================
@@ -1057,6 +1155,9 @@ class CibleCog(commands.Cog):
         self.bot = bot
         self.clr_cible = discord.Color.from_rgb(183, 0, 0)
         self._last_rerun: dict[int, float] = {}
+        self._profiles: dict[
+            tuple[str, str], tuple[float, dict]
+        ] = {}  # (server, name) -> (fetched at, /players/{name})
         self._castle_tables: dict[str, CastleTable] = {}
         self._castle_locks: dict[str, asyncio.Lock] = {}
         self._castle_retry_at: dict[str, float] = {}  # after a failed first download: no new try before this
@@ -1276,6 +1377,10 @@ class CibleCog(commands.Cog):
             a_castles=a_by_kingdom,
             table=table,
             excluded=excluded,
+            show_doves=show_doves,
+            only_with_alliance=only_with_alliance,
+            target_alliance=target_alliance,
+            left_days=user_rules.get("left_alliance_days", -1),
         )
 
         params = {
@@ -1337,11 +1442,41 @@ class CibleCog(commands.Cog):
             for players in await read_every_page(load_page, lambda: total_items, OUTPOST_MAX_PAGES):
                 final_targets += [target for p in players if (target := build_target(p, ctx))]
         elif mode in OUTER_KINGDOMS:
-            # Other kingdoms have no distance order: a random sample of the players who hold castles.
-            await load_page(1, size=1)
-            holders_pages = math.ceil(len(table.by_player) / PAGE_SIZE)
-            last_page = max(1, min(math.ceil(total_items / PAGE_SIZE), holders_pages))
-            pages = random.sample(range(1, last_page + 1), min(OUTER_MAX_PAGES, last_page))
+            # The /players list barely knows the players of the other kingdoms (none of the Sands, Ice or Peaks ones on
+            # E4K_FR1): start from the castle table and ask for the profile of each candidate, nearest first.
+            async def lookup(name):
+                """(profile or None, True when it took an API request). Profiles are kept for PROFILE_TTL seconds."""
+                key = (serveur, name.lower())
+                hit = self._profiles.get(key)
+                if hit and time.monotonic() - hit[0] < PROFILE_TTL:
+                    return hit[1], False
+                url = f"{API}/players/{urllib.parse.quote(name, safe='')}"
+                for attempt in range(2):
+                    try:
+                        async with session_active.get(url, headers=headers, timeout=8) as r:
+                            if r.status == 429 and attempt == 0:  # too many requests: wait as long as asked, once
+                                await asyncio.sleep(min(float(r.headers.get("Retry-After", 1)), 3))
+                                continue
+                            if r.status != 200:
+                                logger.warning(f"⚠️ [Cible] Profil de {name} : HTTP {r.status}")
+                                return None, True
+                            data = await r.json()
+                    except Exception as e:
+                        logger.warning(f"⚠️ [Cible] Profil de {name} : {e}")
+                        return None, True
+                    break
+                profile = data[0] if isinstance(data, list) and data else data
+                if not isinstance(profile, dict):
+                    return None, True
+                if len(self._profiles) >= PROFILE_CACHE_MAX:  # oldest first: dicts keep their insertion order
+                    for old in list(self._profiles)[: PROFILE_CACHE_MAX // 5]:
+                        del self._profiles[old]
+                self._profiles[key] = (time.monotonic(), profile)
+                return profile, True
+
+            kingdom = OUTER_KINGDOMS[mode]
+            names = outer_candidates(table, kingdom, ctx.a_castles.get(kingdom), config)
+            final_targets = await read_outer_targets(names, lookup, ctx, seen)
         else:
             first_page = 1
             if config["dist_min"] > 0:
@@ -1366,7 +1501,7 @@ class CibleCog(commands.Cog):
                     final_targets.append(target)
             if sum(c["id"] not in seen for c in final_targets) >= ENOUGH_CANDIDATES:
                 break  # only new players count, so a rerun reads on instead of drawing from the same few
-            if mode not in OUTER_KINGDOMS and len(players) < PAGE_SIZE:
+            if len(players) < PAGE_SIZE:
                 break  # last page
             last_dist = float(players[-1].get("calculated_distance") or 0)
             if mode == "main" and config["dist_max"] != -1 and last_dist > config["dist_max"]:
@@ -1456,14 +1591,7 @@ class CibleCog(commands.Cog):
             for j, t_cnd in enumerate(chunk):
                 index_global = i + j + 1
 
-                is_under_colombe = False
-                if t_cnd.get("peace_disabled_at") and t_cnd["peace_disabled_at"] != "null":
-                    try:
-                        dt_peace = datetime.fromisoformat(t_cnd["peace_disabled_at"].replace("Z", "+00:00"))
-                        if dt_peace > discord.utils.utcnow():
-                            is_under_colombe = True
-                    except Exception:
-                        pass
+                is_under_colombe = under_dove(t_cnd.get("peace_disabled_at"))
 
                 target_icon = e_peace if is_under_colombe else e_players
 
