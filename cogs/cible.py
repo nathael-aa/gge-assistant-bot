@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import random
+import re
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -150,6 +151,54 @@ def level_param(limit: int) -> str:
     return str(limit) if limit < 70 else f"70/{limit - 70}"
 
 
+AMOUNT_SUFFIXES = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+
+
+def parse_amount(text: str) -> int:
+    """What a player types in a limit field -> a whole number: '10M' = 10000000, '1,5k' = 1500, '1 000 000' = 1000000.
+    Empty or '-1' = no limit (-1). Raises ValueError for anything else."""
+    s = "".join(text.lower().split()).replace("_", "")
+    if s in ("", "-1"):
+        return -1
+    if short := re.fullmatch(r"(\d+(?:[.,]\d+)?)([kmb])", s):
+        return round(float(short[1].replace(",", ".")) * AMOUNT_SUFFIXES[short[2]])
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+|\d+", s):  # thousands separated by a dot or a comma
+        return int(s.replace(",", "").replace(".", ""))
+    raise ValueError(text)
+
+
+def limit_text(value: int) -> str:
+    """A stored limit as pre-filled in a field: nothing for 'no limit'."""
+    return "" if value == -1 else str(value)
+
+
+def split_level(stored: int, bound: str) -> tuple[int, int]:
+    """Stored wizard level (1-70 classic, 71-1020 = 70 + legendary 1-950) -> (level, legendary) for the level modal,
+    -1 = field left empty. A maximum of exactly 70 means 'no legendary', so legendary 0."""
+    if stored < 0:
+        return -1, -1
+    if stored > 70 or (stored == 70 and bound == "max"):
+        return -1, stored - 70
+    return stored, -1
+
+
+def join_level(level: int, legendary: int, bound: str) -> int:
+    """(level 1-70, legendary 0-950) typed in the level modal, -1 = empty -> stored wizard level.
+    A legendary limit wins over a level below 70: legendary players are all level 70."""
+    if bound == "min":
+        return 70 + legendary if legendary > 0 else level
+    if legendary >= 0:
+        return 70 + legendary
+    return level if level < 70 else -1  # 'up to level 70' with no legendary limit is no limit
+
+
+def format_level(stored: int) -> str:
+    """Stored wizard level for the summary: '60', '70', or '70/120' (level 70, legendary 120)."""
+    if stored == -1:
+        return "♾️"
+    return str(stored) if stored <= 70 else f"70/{stored - 70}"
+
+
 async def first_index_at_distance(distance_at, size, minimum):
     """Index of the first row, in a list sorted by distance (rows with no distance last), whose distance is
     >= `minimum`; `size` if none. `distance_at(i)` returns the distance of row i or None. ~log2(size) calls."""
@@ -291,29 +340,96 @@ class CustomMinMaxModal(discord.ui.Modal):
         self.next_step = next_step
         self.langue = langue
 
-        lbl_min = t(langue, "wizard_modal_min", defaut="Minimum (-1 = No min)")
-        lbl_max = t(langue, "wizard_modal_max", defaut="Maximum (-1 = No max)")
+        lbl_min = t(langue, "wizard_modal_min", defaut="Minimum (empty = no min)")
+        lbl_max = t(langue, "wizard_modal_max", defaut="Maximum (empty = no max)")
 
         self.val_min = discord.ui.TextInput(
-            label=lbl_min, placeholder=ph_min, required=True, default=str(wizard.config.get(key_min, -1))
+            label=lbl_min, placeholder=ph_min, required=False, default=limit_text(wizard.config.get(key_min, -1))
         )
         self.val_max = discord.ui.TextInput(
-            label=lbl_max, placeholder=ph_max, required=True, default=str(wizard.config.get(key_max, -1))
+            label=lbl_max, placeholder=ph_max, required=False, default=limit_text(wizard.config.get(key_max, -1))
         )
         self.add_item(self.val_min)
         self.add_item(self.val_max)
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
-            self.wizard.config[self.key_min] = int(self.val_min.value.replace(" ", ""))
-            self.wizard.config[self.key_max] = int(self.val_max.value.replace(" ", ""))
-            self.wizard.step = self.next_step
-            await self.wizard.update_view(interaction)
+            new_min, new_max = parse_amount(self.val_min.value), parse_amount(self.val_max.value)
         except ValueError:
             err = t(
-                self.langue, "wizard_err_nan", defaut="❌ Invalid values. Please enter only numbers (-1 to ignore)."
+                self.langue,
+                "wizard_err_nan",
+                defaut="❌ Invalid values. Use numbers like 5000000, 5M or 500k (leave empty to ignore).",
             )
-            await interaction.response.send_message(err, ephemeral=True)
+            return await interaction.response.send_message(err, ephemeral=True)
+        self.wizard.config[self.key_min], self.wizard.config[self.key_max] = new_min, new_max
+        self.wizard.step = self.next_step
+        await self.wizard.update_view(interaction)
+
+
+class LevelModal(discord.ui.Modal):
+    """Level (1-70) and legendary level (0-950) typed apart, stored as the single wizard scale (see join_level)."""
+
+    def __init__(self, title, wizard, next_step, langue="en"):
+        super().__init__(title=title)
+        self.wizard = wizard
+        self.next_step = next_step
+        self.langue = langue
+
+        level_min, legendary_min = split_level(wizard.config.get("lvl_min", -1), "min")
+        level_max, legendary_max = split_level(wizard.config.get("lvl_max", -1), "max")
+        self.level_inputs = [
+            discord.ui.TextInput(
+                label=t(langue, "wizard_lvl_min", defaut="Minimum level (1-70, empty = any)"),
+                placeholder="Ex: 60",
+                required=False,
+                max_length=4,
+                default=limit_text(level_min),
+            ),
+            discord.ui.TextInput(
+                label=t(langue, "wizard_lvl_max", defaut="Maximum level (1-70, empty = any)"),
+                placeholder="Ex: 70",
+                required=False,
+                max_length=4,
+                default=limit_text(level_max),
+            ),
+            discord.ui.TextInput(
+                label=t(langue, "wizard_leg_min", defaut="Minimum legendary level (0-950)"),
+                placeholder="Ex: 100",
+                required=False,
+                max_length=4,
+                default=limit_text(legendary_min),
+            ),
+            discord.ui.TextInput(
+                label=t(langue, "wizard_leg_max", defaut="Maximum legendary level (0 = none)"),
+                placeholder="Ex: 500",
+                required=False,
+                max_length=4,
+                default=limit_text(legendary_max),
+            ),
+        ]
+        for field in self.level_inputs:
+            self.add_item(field)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            level_min, level_max, legendary_min, legendary_max = (parse_amount(f.value) for f in self.level_inputs)
+            valid = all(v == -1 or 1 <= v <= 70 for v in (level_min, level_max)) and all(
+                v == -1 or 0 <= v <= 950 for v in (legendary_min, legendary_max)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            err = t(
+                self.langue,
+                "wizard_err_levels",
+                defaut="❌ Invalid levels. Level: 1 to 70, legendary level: 0 to 950 (leave empty to ignore).",
+            )
+            return await interaction.response.send_message(err, ephemeral=True)
+        self.wizard.config["lvl_min"] = join_level(level_min, legendary_min, "min")
+        self.wizard.config["lvl_max"] = join_level(level_max, legendary_max, "max")
+        self.wizard.step = self.next_step
+        await self.wizard.update_view(interaction)
 
 
 class CustomTextModal(discord.ui.Modal):
@@ -464,9 +580,9 @@ class TargetWizard(GuardedView):
                 "wizard_s1_desc",
                 defaut=(
                     "What level range are you looking for?\n"
-                    "*(Always add **70** for Legendary levels!)*\n"
-                    "• Classic Lvl 20 ➔ **20**\n"
-                    "• Legendary Lvl 100 ➔ **170** (70+100)"
+                    "• **Level**: 1 to 70\n"
+                    "• **Legendary level**: 0 to 950 (legendary players are level 70)\n"
+                    "*Leave a field empty to ignore it.*"
                 ),
             )
 
@@ -475,11 +591,7 @@ class TargetWizard(GuardedView):
 
             async def cb_custom(i):
                 titre = t(self.langue, "wizard_m1_title", defaut="Level Filter")
-                ph1 = t(self.langue, "wizard_m1_ph1", defaut="Ex: 20 (Classic)")
-                ph2 = t(self.langue, "wizard_m1_ph2", defaut="Ex: 570 (Legendary)")
-                await i.response.send_modal(
-                    CustomMinMaxModal(titre, ph1, ph2, self, "lvl_min", "lvl_max", 2, self.langue)
-                )
+                await i.response.send_modal(LevelModal(titre, self, 2, self.langue))
 
             btn_custom.callback = cb_custom
             self.add_item(btn_custom)
@@ -494,7 +606,7 @@ class TargetWizard(GuardedView):
             async def cb_custom(i):
                 titre = t(self.langue, "wizard_m2_title", defaut="Might Filter")
                 await i.response.send_modal(
-                    CustomMinMaxModal(titre, "Ex: 1000000", "Ex: 5000000", self, "pp_min", "pp_max", 3, self.langue)
+                    CustomMinMaxModal(titre, "Ex: 1M", "Ex: 5M", self, "pp_min", "pp_max", 3, self.langue)
                 )
 
             btn_custom.callback = cb_custom
@@ -559,7 +671,7 @@ class TargetWizard(GuardedView):
             async def cb_custom(i):
                 titre = t(self.langue, "wizard_m5_title", defaut="Glory Filter")
                 await i.response.send_modal(
-                    CustomMinMaxModal(titre, "Ex: 10000", "Ex: 500000", self, "glory_min", "glory_max", 6, self.langue)
+                    CustomMinMaxModal(titre, "Ex: 10k", "Ex: 500k", self, "glory_min", "glory_max", 6, self.langue)
                 )
 
             btn_custom.callback = cb_custom
@@ -582,7 +694,7 @@ class TargetWizard(GuardedView):
             async def cb_custom(i):
                 titre = t(self.langue, "wizard_m6_title", defaut="Loot Filter")
                 await i.response.send_modal(
-                    CustomMinMaxModal(titre, "Ex: 50000", "Ex: 9999999", self, "loot_min", "loot_max", 7, self.langue)
+                    CustomMinMaxModal(titre, "Ex: 50k", "Ex: 10M", self, "loot_min", "loot_max", 7, self.langue)
                 )
 
             btn_custom.callback = cb_custom
@@ -735,7 +847,7 @@ class TargetWizard(GuardedView):
         l_dist = t(self.langue, "wizard_lbl_dist", defaut="Distance")
 
         f1_val = (
-            f"**{l_lvl}** : {fmt_val(self.config.get('lvl_min', -1))} ➔ {fmt_val(self.config.get('lvl_max', -1))}\n"
+            f"**{l_lvl}** : {format_level(self.config.get('lvl_min', -1))} ➔ {format_level(self.config.get('lvl_max', -1))}\n"
             f"**{l_pp}** : {fmt_val(self.config.get('pp_min', -1))} ➔ {fmt_val(self.config.get('pp_max', -1))}\n"
             f"**{l_dist}** : {fmt_val(self.config.get('dist_min', -1))} ➔ {fmt_val(self.config.get('dist_max', -1))}"
         )

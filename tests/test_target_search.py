@@ -12,10 +12,14 @@ from cogs.cible import (
     build_target,
     download_castle_rows,
     first_index_at_distance,
+    format_level,
+    join_level,
     level_param,
     main_castle_of,
+    parse_amount,
     parse_castle_rows,
     read_every_page,
+    split_level,
 )
 
 NO_LIMITS = {f"{k}_{b}": -1 for k in ("lvl", "pp", "dist", "honor", "glory", "loot") for b in ("min", "max")}
@@ -190,6 +194,42 @@ def test_first_index_at_distance_binary_search():
     assert asyncio.run(run(0.5)) == 0
     assert asyncio.run(run(12.5)) == 5  # past the last distance: the rows with no distance
     assert asyncio.run(run(5.0, size=2)) == 2  # bound smaller than the list: stops at the bound
+
+
+def test_parse_amount_understands_what_players_type():
+    assert [parse_amount(s) for s in ("10M", "500k", "1.5m", "1,5M", "2B", " 3 K ")] == [
+        10_000_000,
+        500_000,
+        1_500_000,
+        1_500_000,
+        2_000_000_000,
+        3_000,
+    ]
+    assert [parse_amount(s) for s in ("5000", "10 000 000", "1,000,000", "1.000.000", "1 000")] == [
+        5000,
+        10_000_000,
+        1_000_000,
+        1_000_000,
+        1000,
+    ]
+    assert [parse_amount(s) for s in ("", "  ", "-1")] == [-1, -1, -1]  # no limit
+    for bad in ("abc", "1.5", "1,5", "10x", "-5", "1k5", "m"):
+        with pytest.raises(ValueError):
+            parse_amount(bad)
+
+
+def test_level_modal_values_round_trip_through_the_stored_scale():
+    # (level, legendary) typed -> stored scale used by the search (1-70 classic, 71-1020 = 70 + legendary)
+    assert join_level(60, -1, "min") == 60 and join_level(-1, -1, "min") == -1
+    assert join_level(-1, 900, "min") == 970 and join_level(50, 100, "min") == 170  # legendary wins
+    assert join_level(60, -1, "max") == 60 and join_level(70, -1, "max") == -1  # level 70 = no cap
+    assert join_level(-1, 0, "max") == 70  # legendary 0 = classic players only
+    assert join_level(-1, 950, "max") == 1020 and join_level(60, 100, "max") == 170
+    for stored in (-1, 1, 60, 69, 70, 71, 170, 970, 1020):
+        for bound in ("min", "max"):
+            assert join_level(*split_level(stored, bound), bound) == stored
+    assert split_level(170, "min") == (-1, 100) and split_level(70, "max") == (-1, 0)
+    assert [format_level(n) for n in (-1, 60, 70, 170)] == ["♾️", "60", "70", "70/100"]
 
 
 def test_read_every_page_reads_the_whole_list_up_to_the_limit():
