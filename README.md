@@ -121,6 +121,7 @@
 │   ├── test_scan_partial.py
 │   ├── test_scan_save.py
 │   ├── test_security_hardening.py
+│   ├── test_server_config.py
 │   ├── test_storm_active_alerts.py
 │   └── test_target_search.py
 ├── Dockerfile
@@ -135,7 +136,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 69 files
+13 directories, 70 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
