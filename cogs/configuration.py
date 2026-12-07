@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 
 import discord
 from discord import app_commands
@@ -18,6 +19,7 @@ from utils import (
     get_guild_config,
     get_server_config,
     load_configuration_async,
+    load_json_async,
     t,
 )
 
@@ -61,10 +63,133 @@ async def update_user_profile(user_id: str, profile: dict):
 
 
 # ===========================================
+# 🧩 ALERT MODULES (shared by the wizard and /server-stop)
+# ===========================================
+# Wizard key -> English choice name. Users see the `wizard_<key>_title` strings.
+MODULES = {
+    "news": "Official News",
+    "patchnotes": "Patchnotes",
+    "hub_alerts": "Hub Alerts",
+    "calendar": "Event Calendar",
+    "isle": "Storm Islands",
+    "forts": "Storm Fortresses",
+    "radar": "Radar",
+    "shop": "Shop Offers & Gifts",
+}
+STORM_MODULES = ("isle", "forts")  # only on GGE servers where GGE-Tracker provides the storm module
+HUB_CATEGORIES = {"news": "news", "patchnotes": "patchnotes", "hub_alerts": "alerts"}
+# Channel rights needed on top of view / send / embed: without them the posts are lost.
+EXTRA_PERMS = {
+    **dict.fromkeys(HUB_CATEGORIES, ("create_public_threads",)),
+    "shop": ("create_public_threads", "send_messages_in_threads"),
+}
+# Wizard key -> (setup event, stop event); names kept from the former per-module commands.
+MODULE_EVENTS = {
+    **{key: (f"hub_setup_{cat}", f"hub_stop_{cat}") for key, cat in HUB_CATEGORIES.items()},
+    "calendar": ("calendar_setup", "calendar_stop"),
+    "isle": ("storm_setup_isles", "storm_stop_isles"),
+    "forts": ("storm_setup_forts", "storm_stop_forts"),
+    "radar": ("radar_setup", "radar_stop"),
+    "shop": ("offers_setup", "offers_stop"),
+}
+
+
+def module_store(key: str):
+    """(file, section, keys removed on stop (the first one means "configured"), keys that keep the guild entry)."""
+    servers = CONFIG_DIR.parent / "serveurs"
+    if key in HUB_CATEGORIES:
+        return servers / "hub_community.json", "guilds", (HUB_CATEGORIES[key],), tuple(HUB_CATEGORIES.values())
+    storm_file = servers / "storm_alerts.json"
+    storm_keep = ("isle_channel_id", "fort_channel_id")
+    return {
+        "calendar": (
+            servers / "calendrier.json",
+            "guilds",
+            ("channel_id", "ping_role"),
+            ("channel_id", "tracked_alliances"),
+        ),
+        "isle": (
+            storm_file,
+            "guilds",
+            ("isle_channel_id", "isle_ping_role", "isle_ping_small", "isle_ping_big"),
+            storm_keep,
+        ),
+        "forts": (storm_file, "guilds", ("fort_channel_id", "fort_ping_role", "fort_min_level"), storm_keep),
+        "radar": (
+            CONFIG_DIR.parent / "joueurs" / "surveillance.json",
+            "guild_configs",
+            ("channel_id", "ping_role"),
+            ("channel_id",),
+        ),
+        "shop": (servers / "offers_alerts.json", "guilds", ("channel_id",), ("channel_id",)),
+    }[key]
+
+
+async def stop_modules(guild_id: str, keys) -> list[str]:
+    """Removes the alerts of these modules and returns those that were configured. Watch lists are kept."""
+    stopped = []
+    for key in keys:
+        path, section, drop, keep = module_store(key)
+        async with get_file_lock(path):
+            if not path.exists():
+                continue
+            data = await async_json_load(path)  # raises when unreadable: never rewrite the file then
+            entry = data.get(section, {}).get(guild_id)
+            if not entry or not entry.get(drop[0]):
+                continue
+            for name in drop:
+                entry.pop(name, None)
+            if not any(entry.get(name) for name in keep):
+                del data[section][guild_id]
+            await async_json_dump(path, data, indent=4)
+        stopped.append(key)
+    return stopped
+
+
+def _ping_role_id(guild, ping) -> int | None:
+    if ping == "@everyone":
+        return guild.id
+    match = re.fullmatch(r"<@&(\d+)>", ping or "")
+    return int(match[1]) if match and guild.get_role(int(match[1])) else None
+
+
+async def read_current(guild) -> dict:
+    """Saved settings of this guild in the wizard's shape. Modules whose channel is gone are left out."""
+    current = {}
+    for key in MODULES:
+        path, section, drop, _ = module_store(key)
+        data = await load_json_async(path, {}, "read_server_setup")
+        entry = data.get(section, {}).get(str(guild.id)) or {}
+        if key in HUB_CATEGORIES:
+            sub = entry.get(drop[0]) or {}
+            channel_id, ping = sub.get("channel_id"), sub.get("role")
+        else:
+            channel_id = entry.get(drop[0])
+            ping = entry.get({"isle": "isle_ping_role", "forts": "fort_ping_role"}.get(key, "ping_role"))
+        if not channel_id or not guild.get_channel(int(channel_id)):
+            continue
+        settings = {"channel_id": int(channel_id)}
+        if key != "calendar":
+            settings["ping_role"] = _ping_role_id(guild, ping)
+        if key == "isle":
+            settings["ping_small"] = bool(entry.get("isle_ping_small"))
+            settings["ping_big"] = bool(entry.get("isle_ping_big"))
+        elif key == "forts":
+            settings["min_level"] = int(entry.get("fort_min_level") or 70)
+        elif key == "shop":
+            settings["profile"] = int(entry.get("legendary", 950))
+            settings["categories"] = list(entry.get("categories") or ["promos"])
+        current[key] = settings
+    return current
+
+
+# ===========================================
 # 🛠️ SERVER SETUP WIZARD (UI)
 # ===========================================
 class ServerSetupWizard(GuardedView):
-    def __init__(self, cog, interaction: discord.Interaction, lang: str, gge_server: str, servers_info: dict):
+    def __init__(
+        self, cog, interaction: discord.Interaction, lang: str, gge_server: str, servers_info: dict, current=None
+    ):
         super().__init__(timeout=900)
         self.cog = cog
         self.guild = interaction.guild
@@ -72,6 +197,8 @@ class ServerSetupWizard(GuardedView):
         self.gge_server = gge_server
         self.step_idx = 0
         self.servers_dir = CONFIG_DIR.parent / "serveurs"
+        self.current = dict(current or {})  # saved settings, copied into self.data when their step opens
+        self.original = {}
 
         self.data = {
             "news": {"channel_id": None, "ping_role": None, "disabled": False},
@@ -90,55 +217,45 @@ class ServerSetupWizard(GuardedView):
             },
         }
 
-        self.module_storm_active = False
-        self.module_fortress_active = False
+        self.module_storm_active = servers_info.get(self.gge_server, {}).get("storm", False)
+        self.unavailable = [] if self.module_storm_active else list(STORM_MODULES)
+        for key in self.unavailable:
+            self.data[key]["disabled"] = True
+        self.available = [key for key in MODULES if key not in self.unavailable]
 
-        srv_data = servers_info.get(self.gge_server, {})
-        self.module_storm_active = srv_data.get("storm", False)
-        self.module_fortress_active = srv_data.get("fortress", False)
-
-        self.step_keys = ["intro", "news", "patchnotes", "hub_alerts", "calendar"]
-        self.steps = [
-            self.step_intro,
-            self.step_news,
-            self.step_patchnotes,
-            self.step_hub_alerts,
-            self.step_calendar,
-        ]
-
-        if self.module_storm_active:
-            self.step_keys.append("isle")
-            self.steps.append(self.step_isle)
-        else:
-            self.data["isle"]["disabled"] = True
-
-        if self.module_fortress_active:
-            self.step_keys.append("forts")
-            self.steps.append(self.step_forts)
-        else:
-            self.data["forts"]["disabled"] = True
-
-        self.step_keys.extend(["radar", "shop"])
-        self.steps.extend([self.step_radar, self.step_shop])
-
+        self.chosen = []  # empty = every available module
+        self._build_steps()
         self.setup_current_step()
 
+    def _build_steps(self):
+        self.step_keys = ["intro", *(self.chosen or self.available)]
+        self.steps = [getattr(self, f"step_{key}") for key in self.step_keys]
+
     async def _select_channel(self, interaction: discord.Interaction, step_key: str, selected_channel) -> bool:
-        """Vérifie que le bot possède les permissions d'écriture et d'embed dans le salon sélectionné."""
+        """Vérifie que le bot possède les permissions nécessaires dans le salon sélectionné."""
         real_channel = self.guild.get_channel(selected_channel.id) if self.guild else None
         if real_channel and self.guild and self.guild.me:
             perms = real_channel.permissions_for(self.guild.me)
-            if not (perms.view_channel and perms.send_messages and perms.embed_links):
+            extra = EXTRA_PERMS.get(step_key, ())
+            if not all(getattr(perms, name) for name in ("view_channel", "send_messages", "embed_links", *extra)):
                 self.data[step_key]["channel_id"] = None
-                msg_perm = t(
-                    self.lang,
-                    "cal_err_missing_perms",
-                    salon=real_channel.mention,
-                    defaut=(
-                        f"⚠️ Je n'ai pas les permissions nécessaires (**Voir le salon**, **Envoyer des messages** "
-                        f"et **Intégrer des liens**) dans {real_channel.mention}. Donne-moi ces permissions ou choisis un autre salon."
-                    ),
-                )
+                if extra:
+                    msg_perm = t(
+                        self.lang,
+                        "hub_setup_perms",
+                        salon=real_channel.mention,
+                        defaut="{e_error} Je dois avoir la permission de voir le salon, d'envoyer des messages, des embeds et de **créer des fils de discussion (threads)** dans {salon}.",
+                    )
+                else:
+                    msg_perm = t(
+                        self.lang,
+                        "cal_err_missing_perms",
+                        salon=real_channel.mention,
+                        defaut=(
+                            f"⚠️ Je n'ai pas les permissions nécessaires (**Voir le salon**, **Envoyer des messages** "
+                            f"et **Intégrer des liens**) dans {real_channel.mention}. Donne-moi ces permissions ou choisis un autre salon."
+                        ),
+                    )
                 await interaction.response.send_message(msg_perm, ephemeral=True)
                 return False
 
@@ -156,9 +273,15 @@ class ServerSetupWizard(GuardedView):
 
     def setup_current_step(self):
         self.clear_items()
+        key = self.step_keys[self.step_idx]
+        if key in self.current:
+            self.data[key].update(self.current.pop(key))
+            self.original[key] = dict(self.data[key])
         self.steps[self.step_idx]()
 
-    def add_controls(self, is_last: bool = False, extra_buttons: list = None, ctrl_row: int = 3):
+    def add_controls(self, extra_buttons: list = None, ctrl_row: int = 3):
+        is_last = self.step_idx == len(self.steps) - 1
+
         btn_cancel = discord.ui.Button(
             label=t(self.lang, "wizard_btn_cancel", defaut="Cancel ✖️"), style=discord.ButtonStyle.danger, row=ctrl_row
         )
@@ -226,7 +349,70 @@ class ServerSetupWizard(GuardedView):
             view=None,
         )
 
+    def module_label(self, key: str) -> str:
+        """Title of a module without custom emojis, which menus show as raw text."""
+        return re.sub(r"<a?:\w+:\d+>", "", t(self.lang, f"wizard_{key}_title", defaut=MODULES[key])).strip()
+
+    def _add_channel_select(self, key: str, placeholder: str):
+        saved = self.data[key]["channel_id"]
+        kwargs = {}
+        if saved:
+            kwargs["default_values"] = [
+                discord.SelectDefaultValue(id=saved, type=discord.SelectDefaultValueType.channel)
+            ]
+        # Announcement channels included: the former commands accepted them, and a saved one must stay selectable.
+        select = discord.ui.ChannelSelect(
+            channel_types=[discord.ChannelType.text, discord.ChannelType.news],
+            placeholder=placeholder,
+            row=0,
+            **kwargs,
+        )
+
+        async def callback(interaction: discord.Interaction):
+            await self._select_channel(interaction, key, select.values[0])
+
+        select.callback = callback
+        self.add_item(select)
+
+    def _add_role_select(self, key: str, row: int = 1):
+        saved = self.data[key]["ping_role"]
+        kwargs = {}
+        if saved:
+            kwargs["default_values"] = [discord.SelectDefaultValue(id=saved, type=discord.SelectDefaultValueType.role)]
+        select = discord.ui.RoleSelect(
+            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."),
+            min_values=0,  # lets the admin remove a saved ping
+            row=row,
+            **kwargs,
+        )
+
+        async def callback(interaction: discord.Interaction):
+            self.data[key]["ping_role"] = int(select.values[0].id) if select.values else None
+            await interaction.response.defer()
+
+        select.callback = callback
+        self.add_item(select)
+
     def step_intro(self):
+        select = discord.ui.Select(
+            placeholder=t(self.lang, "wizard_sel_modules", defaut="Modules to configure (empty = all of them)"),
+            min_values=0,
+            max_values=len(self.available),
+            options=[
+                discord.SelectOption(label=self.module_label(key)[:100], value=key, default=key in self.chosen)
+                for key in self.available
+            ],
+            row=0,
+        )
+
+        async def callback(interaction: discord.Interaction):
+            self.chosen = [key for key in self.available if key in select.values]
+            self._build_steps()
+            await interaction.response.defer()
+
+        select.callback = callback
+        self.add_item(select)
+
         btn_cancel = discord.ui.Button(
             label=t(self.lang, "wizard_btn_cancel", defaut="Cancel ✖️"), style=discord.ButtonStyle.danger, row=3
         )
@@ -240,195 +426,77 @@ class ServerSetupWizard(GuardedView):
         self.add_item(btn_start)
 
     def step_news(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_news_chan", defaut="Select the official news channel..."),
-            row=0,
+        self._add_channel_select(
+            "news", t(self.lang, "wizard_sel_news_chan", defaut="Select the official news channel...")
         )
-
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "news", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["news"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
+        self._add_role_select("news")
         self.add_controls()
 
     def step_patchnotes(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_patch_chan", defaut="Select the patchnotes channel..."),
-            row=0,
+        self._add_channel_select(
+            "patchnotes", t(self.lang, "wizard_sel_patch_chan", defaut="Select the patchnotes channel...")
         )
-
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "patchnotes", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["patchnotes"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
+        self._add_role_select("patchnotes")
         self.add_controls()
 
     def step_hub_alerts(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_hub_alerts_chan", defaut="Select the Hub Alerts channel..."),
-            row=0,
+        self._add_channel_select(
+            "hub_alerts", t(self.lang, "wizard_sel_hub_alerts_chan", defaut="Select the Hub Alerts channel...")
         )
-
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "hub_alerts", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["hub_alerts"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
+        self._add_role_select("hub_alerts")
         self.add_controls()
 
     def step_calendar(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_cal_chan", defaut="Select the event calendar channel..."),
-            row=0,
+        self._add_channel_select(
+            "calendar", t(self.lang, "wizard_sel_cal_chan", defaut="Select the event calendar channel...")
         )
-
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "calendar", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
         self.add_controls()
 
     def step_isle(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_isle_chan", defaut="Select the Storm Islands channel..."),
-            row=0,
+        self._add_channel_select(
+            "isle", t(self.lang, "wizard_sel_isle_chan", defaut="Select the Storm Islands channel...")
         )
+        self._add_role_select("isle")
 
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "isle", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["isle"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
-        status_small = "ON" if self.data["isle"]["ping_small"] else "OFF"
-        btn_small = discord.ui.Button(
-            label=t(
-                self.lang, "wizard_btn_small_ping", status=status_small, defaut=f"Ping Small Isles: {status_small}"
-            ),
-            style=discord.ButtonStyle.success if self.data["isle"]["ping_small"] else discord.ButtonStyle.secondary,
-        )
-
-        async def small_cb(interaction: discord.Interaction):
-            self.data["isle"]["ping_small"] = not self.data["isle"]["ping_small"]
-            new_status = "ON" if self.data["isle"]["ping_small"] else "OFF"
-            btn_small.label = t(
-                self.lang, "wizard_btn_small_ping", status=new_status, defaut=f"Ping Small Isles: {new_status}"
+        small = "ON" if self.data["isle"]["ping_small"] else "OFF"
+        big = "ON" if self.data["isle"]["ping_big"] else "OFF"
+        toggles = []
+        for field, label in (
+            ("ping_small", t(self.lang, "wizard_btn_small_ping", status=small, defaut=f"Ping Small Isles: {small}")),
+            ("ping_big", t(self.lang, "wizard_btn_big_ping", status=big, defaut=f"Ping Big Isles: {big}")),
+        ):
+            button = discord.ui.Button(
+                label=label,
+                style=discord.ButtonStyle.success if self.data["isle"][field] else discord.ButtonStyle.secondary,
             )
-            btn_small.style = (
-                discord.ButtonStyle.success if self.data["isle"]["ping_small"] else discord.ButtonStyle.secondary
-            )
-            await interaction.response.edit_message(view=self)
 
-        btn_small.callback = small_cb
+            async def callback(interaction: discord.Interaction, field=field):
+                self.data["isle"][field] = not self.data["isle"][field]
+                self.setup_current_step()  # rebuilt so the menus keep showing the current choices
+                await interaction.response.edit_message(view=self)
 
-        status_big = "ON" if self.data["isle"]["ping_big"] else "OFF"
-        btn_big = discord.ui.Button(
-            label=t(self.lang, "wizard_btn_big_ping", status=status_big, defaut=f"Ping Big Isles: {status_big}"),
-            style=discord.ButtonStyle.success if self.data["isle"]["ping_big"] else discord.ButtonStyle.secondary,
-        )
+            button.callback = callback
+            toggles.append(button)
 
-        async def big_cb(interaction: discord.Interaction):
-            self.data["isle"]["ping_big"] = not self.data["isle"]["ping_big"]
-            new_status = "ON" if self.data["isle"]["ping_big"] else "OFF"
-            btn_big.label = t(
-                self.lang, "wizard_btn_big_ping", status=new_status, defaut=f"Ping Big Isles: {new_status}"
-            )
-            btn_big.style = (
-                discord.ButtonStyle.success if self.data["isle"]["ping_big"] else discord.ButtonStyle.secondary
-            )
-            await interaction.response.edit_message(view=self)
-
-        btn_big.callback = big_cb
-
-        self.add_controls(extra_buttons=[btn_small, btn_big])
+        self.add_controls(extra_buttons=toggles)
 
     def step_forts(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_forts_chan", defaut="Select the Storm Fortresses channel..."),
-            row=0,
+        self._add_channel_select(
+            "forts", t(self.lang, "wizard_sel_forts_chan", defaut="Select the Storm Fortresses channel...")
         )
+        self._add_role_select("forts")
 
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "forts", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["forts"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
+        level = str(self.data["forts"]["min_level"])
         lvl_select = discord.ui.Select(
             placeholder=t(self.lang, "wizard_sel_forts_lvl", defaut="Minimum fortress level..."),
             options=[
-                discord.SelectOption(label=t(self.lang, "wizard_lvl_40", defaut="Level 40+"), value="40"),
-                discord.SelectOption(label=t(self.lang, "wizard_lvl_60", defaut="Level 60+"), value="60"),
-                discord.SelectOption(label=t(self.lang, "wizard_lvl_70", defaut="Level 70+"), value="70", default=True),
-                discord.SelectOption(label=t(self.lang, "wizard_lvl_80", defaut="Level 80 only"), value="80"),
+                discord.SelectOption(label=label, value=value, default=value == level)
+                for label, value in (
+                    (t(self.lang, "wizard_lvl_40", defaut="Level 40+"), "40"),
+                    (t(self.lang, "wizard_lvl_60", defaut="Level 60+"), "60"),
+                    (t(self.lang, "wizard_lvl_70", defaut="Level 70+"), "70"),
+                    (t(self.lang, "wizard_lvl_80", defaut="Level 80 only"), "80"),
+                )
             ],
             row=2,
         )
@@ -443,55 +511,26 @@ class ServerSetupWizard(GuardedView):
         self.add_controls()
 
     def step_radar(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_radar_chan", defaut="Select the Radar alerts channel..."),
-            row=0,
+        self._add_channel_select(
+            "radar", t(self.lang, "wizard_sel_radar_chan", defaut="Select the Radar alerts channel...")
         )
-
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "radar", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=1
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["radar"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
-
+        self._add_role_select("radar")
         self.add_controls()
 
     def step_shop(self):
-        c_sel = discord.ui.ChannelSelect(
-            channel_types=[discord.ChannelType.text],
-            placeholder=t(self.lang, "wizard_sel_shop_chan", defaut="Select the Shop Offers & Gifts channel..."),
-            row=0,
+        self._add_channel_select(
+            "shop", t(self.lang, "wizard_sel_shop_chan", defaut="Select the Shop Offers & Gifts channel...")
         )
 
-        async def c_callback(interaction: discord.Interaction):
-            await self._select_channel(interaction, "shop", c_sel.values[0])
-
-        c_sel.callback = c_callback
-        self.add_item(c_sel)
-
+        profile = str(self.data["shop"]["profile"])
         prof_sel = discord.ui.Select(
             placeholder=t(self.lang, "wizard_sel_shop_prof", defaut="Player profile for offers..."),
             options=[
-                discord.SelectOption(
-                    label=t(self.lang, "wizard_prof_leg", defaut="Legendary (Level 70 / LL 950+)"),
-                    value="950",
-                    default=True,
-                ),
-                discord.SelectOption(
-                    label=t(self.lang, "wizard_prof_norm", defaut="Normal (Level 70 / No LL)"), value="0"
-                ),
+                discord.SelectOption(label=label, value=value, default=value == profile)
+                for label, value in (
+                    (t(self.lang, "wizard_prof_leg", defaut="Legendary (Level 70 / LL 950+)"), "950"),
+                    (t(self.lang, "wizard_prof_norm", defaut="Normal (Level 70 / No LL)"), "0"),
+                )
             ],
             row=1,
         )
@@ -503,16 +542,7 @@ class ServerSetupWizard(GuardedView):
         prof_sel.callback = prof_cb
         self.add_item(prof_sel)
 
-        r_sel = discord.ui.RoleSelect(
-            placeholder=t(self.lang, "wizard_sel_ping_role", defaut="Select a role to ping (optional)..."), row=2
-        )
-
-        async def r_callback(interaction: discord.Interaction):
-            self.data["shop"]["ping_role"] = int(r_sel.values[0].id)
-            await interaction.response.defer()
-
-        r_sel.callback = r_callback
-        self.add_item(r_sel)
+        self._add_role_select("shop", row=2)
 
         options_cats = []
         for key, (emoji, name_en) in CAT_MAPPING.items():
@@ -538,7 +568,47 @@ class ServerSetupWizard(GuardedView):
         cat_sel.callback = cat_cb
         self.add_item(cat_sel)
 
-        self.add_controls(is_last=True, ctrl_row=4)
+        self.add_controls(ctrl_row=4)
+
+    def _announce_changes(self, interaction: discord.Interaction):
+        """Telemetry for what changed, and a first post in newly chosen Hub channels."""
+        hub_posts = []
+        for key in self.step_keys[1:]:
+            settings, before = self.data[key], self.original.get(key)
+            setup_event, stop_event = MODULE_EVENTS[key]
+            if settings["disabled"]:
+                event, new_value = (stop_event if before else None), ""
+            elif settings["channel_id"] and settings != before:
+                event, new_value = setup_event, f"channel:{settings['channel_id']}"
+                if key in HUB_CATEGORIES and settings["channel_id"] != (before or {}).get("channel_id"):
+                    hub_posts.append((HUB_CATEGORIES[key], settings))
+            else:
+                event = None
+            if event:
+                obs.record_guild_event(
+                    event,
+                    guild=self.guild,
+                    user_id=interaction.user.id,
+                    gge_server=self.gge_server,
+                    new_value=new_value,
+                )
+
+        hub_cog = self.cog.bot.get_cog("GGEHubCommunityCog")
+        if hub_cog and hub_posts:
+            asyncio.create_task(self._post_latest_news(hub_cog, hub_posts))
+
+    async def _post_latest_news(self, hub_cog, posts):
+        for category, settings in posts:
+            channel = self.guild.get_channel(settings["channel_id"])
+            if channel:
+                await hub_cog.post_latest(
+                    str(self.guild.id),
+                    category,
+                    channel,
+                    self.format_ping(settings["ping_role"]),
+                    self.lang,
+                    self.gge_server,
+                )
 
     def get_progress_color(self) -> discord.Color:
         progress = self.step_idx / max(1, len(self.steps) - 1)
@@ -559,6 +629,14 @@ class ServerSetupWizard(GuardedView):
                 color=self.get_progress_color(),
             )
             embed.set_footer(text=t(self.lang, "wizard_intro_footer", defaut="GGE Assistant • Configuration Mode"))
+            if self.unavailable:
+                embed.description += "\n\n" + t(
+                    self.lang,
+                    "wizard_unavailable",
+                    server=self.gge_server,
+                    modules=", ".join(self.module_label(key) for key in self.unavailable),
+                    defaut="⚠️ Not available on **{server}** (GGE-Tracker has no data for it): {modules}",
+                )
             return embed
 
         current_key = self.step_keys[self.step_idx]
@@ -646,6 +724,7 @@ class ServerSetupWizard(GuardedView):
 
     async def finish_setup(self, interaction: discord.Interaction):
         self.stop()
+        await interaction.response.defer()
         await get_guild_config(interaction, langue=self.lang, gge_server=self.gge_server)
         guild_id = str(self.guild.id)
         os.makedirs(self.servers_dir, exist_ok=True)
@@ -789,7 +868,7 @@ class ServerSetupWizard(GuardedView):
             if self.data["forts"]["disabled"]:
                 if guild_id in storm_data["guilds"]:
                     storm_data["guilds"][guild_id].pop("fort_channel_id", None)
-                if self.module_fortress_active:
+                if self.module_storm_active:
                     recap.append(f"• **Storm Fortresses:** *{lbl_disabled}*")
             elif self.data["forts"]["channel_id"]:
                 storm_data["guilds"][guild_id]["fort_channel_id"] = self.data["forts"]["channel_id"]
@@ -888,7 +967,9 @@ class ServerSetupWizard(GuardedView):
                 recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`)")
 
                 offers_cog = self.cog.bot.get_cog("OffersCog")
-                if offers_cog and hasattr(offers_cog, "initialize_silent_cache") and c:
+                # Only on a change: re-seeding the cache would swallow offers published since the last run.
+                changed = self.data["shop"] != self.original.get("shop")
+                if offers_cog and hasattr(offers_cog, "initialize_silent_cache") and c and changed:
                     asyncio.create_task(offers_cog.initialize_silent_cache(guild_id, alerts_data["guilds"][guild_id]))
 
             if not alerts_data["guilds"][guild_id].get("channel_id"):
@@ -911,7 +992,8 @@ class ServerSetupWizard(GuardedView):
             text=t(self.lang, "wizard_done_footer", defaut="GGE Assistant • Settings Updated"),
             icon_url=self.cog.bot.user.display_avatar.url,
         )
-        await interaction.response.edit_message(content=None, embed=embed, view=None)
+        await interaction.edit_original_response(content=None, embed=embed, view=None)
+        self._announce_changes(interaction)
 
 
 class ConfigurationCog(commands.Cog):
@@ -1105,6 +1187,7 @@ class ConfigurationCog(commands.Cog):
                 ephemeral=True,
             )
 
+        await interaction.response.defer(ephemeral=True)
         new_server = server.upper() if server else None
         servers_info = (await load_configuration_async()).get("servers_info", {})
         if new_server:
@@ -1116,19 +1199,49 @@ class ConfigurationCog(commands.Cog):
                     serveur=new_server,
                     defaut="{e_error} **Error**: The server `{serveur}` is not supported by the API at the moment.",
                 )
-                return await interaction.response.send_message(msg_erreur, ephemeral=True)
+                return await interaction.followup.send(msg_erreur, ephemeral=True)
 
         # Saved only in finish_setup: cancelling the wizard must leave the guild unchanged.
         langue, gge_server = await get_guild_config(
             interaction, langue=language.value if language else None, gge_server=new_server, pin=False
         )
-        wizard = ServerSetupWizard(self, interaction, langue, gge_server, servers_info)
+        current = await read_current(interaction.guild)
+        wizard = ServerSetupWizard(self, interaction, langue, gge_server, servers_info, current)
 
-        await interaction.response.send_message(
+        await interaction.followup.send(
             embed=wizard.get_current_embed(),
             view=wizard,
             ephemeral=True,
         )
+
+    @app_commands.command(name="server-stop", description="Stop one alert module of this server, or all of them.")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.describe(module="Which alerts to stop")
+    @app_commands.choices(
+        module=[
+            app_commands.Choice(name="All alerts", value="all"),
+            *(app_commands.Choice(name=name, value=key) for key, name in MODULES.items()),
+        ]
+    )
+    async def server_stop(self, interaction: discord.Interaction, module: app_commands.Choice[str]):
+        await interaction.response.defer(ephemeral=True)
+        # No server capability check on purpose: stopping must work even after a module disappears.
+        langue, gge_server = await get_guild_config(interaction, pin=False)
+        keys = MODULES if module.value == "all" else [module.value]
+        stopped = await stop_modules(str(interaction.guild.id), keys)
+
+        for key in stopped:
+            obs.record_guild_event(
+                MODULE_EVENTS[key][1], guild=interaction.guild, user_id=interaction.user.id, gge_server=gge_server
+            )
+
+        if stopped:
+            names = "\n".join("• " + t(langue, f"wizard_{key}_title", defaut=MODULES[key]) for key in stopped)
+            msg = t(langue, "server_stop_done", modules=names, defaut="{e_check} Alerts stopped:\n{modules}")
+        else:
+            msg = t(langue, "server_stop_none", defaut="{e_warning} Nothing to stop: these alerts were not configured.")
+        await interaction.followup.send(msg, ephemeral=True)
 
 
 async def setup(bot):

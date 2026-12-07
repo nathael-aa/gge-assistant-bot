@@ -83,60 +83,6 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
     # ==========================================
     server_group = app_commands.Group(name="server", description="Configure the public server radar")
 
-    @server_group.command(name="setup", description="Define the room where the radar will send public alerts")
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.describe(channel="Le salon cible", role="Role to mention (Optional)")
-    async def srv_setup(
-        self, interaction: discord.Interaction, channel: discord.TextChannel, role: discord.Role = None
-    ):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception as e:
-            logger.warning(f"❌ [Radar] Defer failed sur /{interaction.command.name} : {e}")
-            return
-        langue, serveur = await get_guild_config(interaction)
-
-        if not interaction.guild:
-            msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
-            return await interaction.followup.send(msg)
-
-        if interaction.guild.me:
-            perms = channel.permissions_for(interaction.guild.me)
-            if not (perms.view_channel and perms.send_messages and perms.embed_links):
-                msg_perm = t(
-                    langue,
-                    "cal_err_missing_perms",
-                    salon=channel.mention,
-                    defaut=f"⚠️ Je n'ai pas les permissions nécessaires (**Voir le salon**, **Envoyer des messages** et **Intégrer des liens**) dans {channel.mention}.",
-                )
-                return await interaction.followup.send(msg_perm)
-
-        data = await load_surveillance_async()
-
-        if "guild_configs" not in data:
-            data["guild_configs"] = {}
-
-        ping_val = None
-        if role:
-            ping_val = "@everyone" if role.is_default() else role.mention
-
-        data["guild_configs"][str(interaction.guild.id)] = {
-            "channel_id": channel.id,
-            "ping_role": ping_val,
-            "langue": langue,
-            "serveur": serveur,
-        }
-        await save_surveillance_async(data)
-
-        e_check = emo("e_check")
-        msg_success = t(
-            langue,
-            "rad_srv_setup_success",
-            channel=channel.mention,
-            defaut=f"{e_check} **Radar Serveur configuré !** Les alertes arriveront dans {channel.mention}.",
-        )
-        await interaction.followup.send(msg_success)
-
     @server_group.command(name="add_player", description="Add a player to the server radar (Limit: 32 followed)")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.autocomplete(player=joueur_autocomplete)
@@ -161,7 +107,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         guild_id = str(interaction.guild.id)
 
         if guild_id not in data.get("guild_configs", {}):
-            msg_err = t(langue, "rad_err_srv_not_setup", defaut="❌ Utilisez d'abord `/radar server setup`.")
+            msg_err = t(langue, "rad_err_srv_not_setup", defaut="❌ Utilisez d'abord `/server-setup`.")
             return await interaction.followup.send(msg_err)
 
         p_name_exact, p_info = await find_player_in_cache(serveur, player)
@@ -277,7 +223,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         guild_id = str(interaction.guild.id)
 
         if guild_id not in data.get("guild_configs", {}):
-            msg_err = t(langue, "rad_err_srv_not_setup", defaut="❌ Utilisez d'abord `/radar server setup`.")
+            msg_err = t(langue, "rad_err_srv_not_setup", defaut="❌ Utilisez d'abord `/server-setup`.")
             return await interaction.followup.send(msg_err)
 
         # The guild's pinned server, not the admin's personal one: the alliance is stored under `serveur`.
@@ -290,7 +236,9 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_wink = emo("e_guides")
 
         try:
-            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
+            url_search = (
+                f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
+            )
             async with self.bot.session.get(url_search, headers=headers, timeout=10) as r:
                 if r.status == 200:
                     search_data = await r.json()
@@ -704,7 +652,9 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         e_down = emo("e_std_backhand_index_pointing_down")
 
         try:
-            url_search = f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
+            url_search = (
+                f"https://api.gge-tracker.com/api/v1/alliances/name/{urllib.parse.quote(alliance_name, safe='')}"
+            )
             async with self.bot.session.get(url_search, headers=headers, timeout=10) as r:
                 if r.status == 200:
                     search_data = await r.json()

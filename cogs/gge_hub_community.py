@@ -7,14 +7,11 @@ from datetime import datetime, timedelta
 
 import discord
 from bs4 import BeautifulSoup
-from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
 from utils import (
     SERVEURS_DIR,
-    get_guild_config,
-    get_server_config,
     load_json_async,
     save_json_async,
     setup_embed_footer,
@@ -47,7 +44,7 @@ async def save_hub_config(data):
         logger.error(f"❌ [Hub] Erreur écriture fichier config hub : {e}")
 
 
-class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description="GGE Community Hub News"):
+class GGEHubCommunityCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.hub_urls = {
@@ -167,7 +164,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                                 defaut=(
                                     f"Salut !\nMon système d'actualités automatiques GGE vient d'être bloqué sur ton serveur **{guild.name}** suite à un manque de permissions (voir le salon, envoyer des messages, intégrer des liens ou créer des fils de discussion publics).\n\n"
                                     f"📋 **Module(s) désactivé(s) ({nb_modules}/3) :**\n{modules_list_str}\n\n"
-                                    f"*Pour éviter de spammer l'API Discord, la réception a été coupée pour ce(s) module(s). Merci de corriger mes permissions et de relancer la commande `/hub setup`.*"
+                                    f"*Pour éviter de spammer l'API Discord, la réception a été coupée pour ce(s) module(s). Merci de corriger mes permissions et de relancer la commande `/server-setup`.*"
                                 ),
                             )
 
@@ -380,90 +377,8 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
             logger.error(f"❌ [Hub] Erreur d'envoi annonce HUB : {e}")
             return True
 
-    @app_commands.command(name="setup", description="Configure the channel for GGE announcements")
-    @app_commands.choices(
-        categorie=[
-            app_commands.Choice(name="News (General news, Offers, Teasers)", value="news"),
-            app_commands.Choice(name="Patchnotes (Game updates, Changelogs)", value="patchnotes"),
-            app_commands.Choice(name="Alerts (Bugs, Delays, Server issues)", value="alerts"),
-        ]
-    )
-    @app_commands.describe(
-        categorie="What type of announcement should be sent to this channel?",
-        channel="The text channel for news",
-        role="Role to ping (Leave empty for no ping)",
-    )
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_guild=True)
-    async def hub_setup(
-        self, interaction: discord.Interaction, categorie: str, channel: discord.TextChannel, role: discord.Role = None
-    ):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception as e:
-            logger.warning(f"❌ [Hub] Defer failed sur /{interaction.command.name} : {e}")
-            return
-        langue, serveur = await get_guild_config(interaction)
-
-        bot_permissions = channel.permissions_for(interaction.guild.me)
-        if (
-            not bot_permissions.view_channel
-            or not bot_permissions.send_messages
-            or not bot_permissions.embed_links
-            or not bot_permissions.create_public_threads
-        ):
-            msg = t(
-                langue,
-                "hub_setup_perms",
-                salon=channel.mention,
-                defaut="{e_error} Je dois avoir la permission de voir le salon, d'envoyer des messages, des embeds et de **créer des fils de discussion (threads)** dans {salon}.",
-            )
-            return await interaction.followup.send(msg)
-
-        data = await load_hub_config()
-        guild_id = str(interaction.guild_id)
-
-        if guild_id not in data["guilds"]:
-            data["guilds"][guild_id] = {
-                "news": {},
-                "patchnotes": {},
-                "alerts": {},
-                "langue": langue,
-                "gge_server": serveur,
-            }
-        elif "alerts" not in data["guilds"][guild_id]:
-            data["guilds"][guild_id]["alerts"] = {}
-
-        if role:
-            ping_format = role.mention
-        else:
-            ping_format = ""
-
-        data["guilds"][guild_id][categorie] = {"channel_id": channel.id, "role": ping_format}
-        await save_hub_config(data)
-
-        obs.record_guild_event(
-            f"hub_setup_{categorie}",
-            guild=interaction.guild,
-            user_id=interaction.user.id,
-            gge_server=serveur,
-            new_value=f"channel:{channel.id}",
-        )
-
-        msg = t(
-            langue,
-            "hub_setup_success",
-            categorie=categorie.upper(),
-            salon=channel.mention,
-            defaut="{e_check} **Configuration validée !** Les annonces de type `{categorie}` seront publiées dans {salon}.",
-        )
-
-        if ping_format:
-            msg_ping = t(langue, "hub_setup_ping", role=ping_format, defaut="\nLe rôle {role} sera mentionné.")
-            msg += msg_ping
-
-        await interaction.followup.send(msg)
-
+    async def post_latest(self, guild_id, categorie, channel, ping, langue, serveur):
+        """Posts the newest article of a category, so a newly chosen channel shows something at once."""
         try:
             articles = await self.fetch_latest_news()
 
@@ -520,7 +435,7 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 await self._build_and_send_embed(
                     article=latest_article,
                     channel=channel,
-                    ping_role=ping_format,
+                    ping_role=ping,
                     langue=langue,
                     serveur=serveur,
                     final_titre=final_titre,
@@ -531,60 +446,6 @@ class GGEHubCommunityCog(commands.GroupCog, group_name="hub", group_description=
                 await self._flush_purge_notifications()
         except Exception as e:
             logger.error(f"❌ [Hub] Erreur lors de l'envoi de bienvenue : {e}")
-
-    @app_commands.command(name="stop", description="Disable specific Hub announcements for this server")
-    @app_commands.choices(
-        categorie=[
-            app_commands.Choice(name="News (General news)", value="news"),
-            app_commands.Choice(name="Patchnotes (Game updates)", value="patchnotes"),
-            app_commands.Choice(name="Alerts (Bugs, Delays, Server issues)", value="alerts"),
-        ]
-    )
-    @app_commands.describe(categorie="Which type of announcement do you want to disable?")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_guild=True)
-    async def hub_stop(self, interaction: discord.Interaction, categorie: str):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception as e:
-            logger.warning(f"❌ [Hub] Defer failed sur /{interaction.command.name} : {e}")
-            return
-        langue, serveur = await get_server_config(interaction)
-
-        data = await load_hub_config()
-        guild_id = str(interaction.guild_id)
-
-        if guild_id in data["guilds"] and data["guilds"][guild_id].get(categorie):
-            data["guilds"][guild_id][categorie] = {}
-
-            if (
-                not data["guilds"][guild_id].get("news")
-                and not data["guilds"][guild_id].get("patchnotes")
-                and not data["guilds"][guild_id].get("alerts")
-            ):
-                del data["guilds"][guild_id]
-
-            await save_hub_config(data)
-
-            obs.record_guild_event(
-                f"hub_stop_{categorie}", guild=interaction.guild, user_id=interaction.user.id, gge_server=serveur
-            )
-
-            msg = t(
-                langue,
-                "hub_stop_success",
-                categorie=categorie.upper(),
-                defaut="{e_check} Les actualités de type `{categorie}` ont été désactivées pour ce serveur.",
-            )
-            await interaction.followup.send(msg)
-        else:
-            msg_fail = t(
-                langue,
-                "hub_stop_fail",
-                categorie=categorie.upper(),
-                defaut="{e_warning} Les actualités de type `{categorie}` n'étaient pas configurées sur ce serveur.",
-            )
-            await interaction.followup.send(msg_fail)
 
     async def fetch_latest_news(self):
         """Scrape les Hubs, crée le résumé propre ET extrait la version Markdown complète pour le fil Discord."""

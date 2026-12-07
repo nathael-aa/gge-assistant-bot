@@ -60,6 +60,16 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
+                "name": "/server-stop",
+                "desc_key": "help_cmd_server_stop",
+                "server_only": True,
+                "private_only": False,
+                "admin_only": True,
+                "required_module": None,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
                 "name": "/status",
                 "desc_key": "help_cmd_status",
                 "server_only": False,
@@ -96,46 +106,6 @@ HELP_CONFIG = {
         "color": discord.Color.from_rgb(155, 89, 182),
         "title_key": "help_cat_communaute",
         "commands": [
-            {
-                "name": "/hub setup",
-                "desc_key": "help_cmd_hub_setup",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/hub stop",
-                "desc_key": "help_cmd_hub_stop",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/offers setup",
-                "desc_key": "help_cmd_offers_setup",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/offers stop",
-                "desc_key": "help_cmd_offers_stop",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
             {
                 "name": "/news",
                 "desc_key": "help_cmd_news",
@@ -575,16 +545,6 @@ HELP_CONFIG = {
         "title_key": "help_cat_radars",
         "commands": [
             {
-                "name": "/calendar setup",
-                "desc_key": "help_cmd_calendar_setup",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
                 "name": "/calendar track",
                 "desc_key": "help_cmd_calendar_track",
                 "server_only": True,
@@ -597,16 +557,6 @@ HELP_CONFIG = {
             {
                 "name": "/calendar untrack",
                 "desc_key": "help_cmd_calendar_untrack",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "required_module": None,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/calendar stop",
-                "desc_key": "help_cmd_calendar_stop",
                 "server_only": True,
                 "private_only": False,
                 "admin_only": True,
@@ -661,16 +611,6 @@ HELP_CONFIG = {
                 "server_only": False,
                 "private_only": True,
                 "admin_only": False,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/radar server setup",
-                "desc_key": "help_cmd_radar_server_setup",
-                "required_module": None,
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
                 "wip": False,
                 "hide_in_help": False,
             },
@@ -781,46 +721,6 @@ HELP_CONFIG = {
                 "server_only": False,
                 "private_only": True,
                 "admin_only": False,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/storm setup_isles",
-                "desc_key": "help_cmd_storm_setup_isles",
-                "required_module": "storm",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/storm stop_isles",
-                "desc_key": "help_cmd_storm_stop_isles",
-                "required_module": "storm",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/storm setup_forts",
-                "desc_key": "help_cmd_storm_setup_forts",
-                "required_module": "storm",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
-                "wip": False,
-                "hide_in_help": False,
-            },
-            {
-                "name": "/storm stop_forts",
-                "desc_key": "help_cmd_storm_stop_forts",
-                "required_module": "storm",
-                "server_only": True,
-                "private_only": False,
-                "admin_only": True,
                 "wip": False,
                 "hide_in_help": False,
             },
@@ -1452,12 +1352,9 @@ class AideCog(commands.Cog):
         t(langue, "config_supported")
 
         # --- Commandes : Communauté ---
-        t(langue, "help_cmd_hub_setup")
-        t(langue, "help_cmd_hub_stop")
         t(langue, "help_cmd_news")
-        t(langue, "help_cmd_offers_setup")
-        t(langue, "help_cmd_offers_stop")
         t(langue, "help_cmd_server_setup")
+        t(langue, "help_cmd_server_stop")
         t(langue, "help_cmd_support")
         t(langue, "help_cmd_vote")
         t(langue, "help_cmd_discover")
@@ -1484,8 +1381,6 @@ class AideCog(commands.Cog):
         t(langue, "help_cmd_calendar_track")
         t(langue, "help_cmd_calendar_untrack")
         t(langue, "help_cmd_calendar_current")
-        t(langue, "help_cmd_calendar_setup")
-        t(langue, "help_cmd_calendar_stop")
         t(langue, "help_cmd_rank_event")
         t(langue, "help_cmd_rank_league")
         t(langue, "help_cmd_rank_contests")
@@ -1508,7 +1403,6 @@ class AideCog(commands.Cog):
         t(langue, "help_cmd_radar_private_remove_player")
         t(langue, "help_cmd_radar_private_remove_alliance")
         t(langue, "help_cmd_radar_private_list")
-        t(langue, "help_cmd_radar_server_setup")
         t(langue, "help_cmd_radar_server_add_player")
         t(langue, "help_cmd_radar_server_add_alliance")
         t(langue, "help_cmd_radar_server_remove_player")
@@ -1524,10 +1418,6 @@ class AideCog(commands.Cog):
         t(langue, "help_cmd_storm_isles")
         t(langue, "help_cmd_storm_occupier")
         t(langue, "help_cmd_storm_status")
-        t(langue, "help_cmd_storm_setup_isles")
-        t(langue, "help_cmd_storm_stop_isles")
-        t(langue, "help_cmd_storm_setup_forts")
-        t(langue, "help_cmd_storm_stop_forts")
 
         # --- Commandes : Classement ---
         t(langue, "ev_bracket_1")

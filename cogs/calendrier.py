@@ -197,59 +197,6 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
     async def cog_unload(self):
         self.check_newshub_calendar_task.cancel()
 
-    @app_commands.command(name="setup", description="Defines the room where calendar alerts will be sent")
-    @app_commands.describe(channel="The text-based event lounge")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.guild_id)
-    async def c_setup(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception as e:
-            logger.warning(f"❌ [Calendar] Defer failed sur /{interaction.command.name} : {e}")
-            return
-
-        langue, serveur = await get_guild_config(interaction)
-
-        if interaction.guild and interaction.guild.me:
-            perms = channel.permissions_for(interaction.guild.me)
-            if not (perms.view_channel and perms.send_messages and perms.embed_links):
-                msg_perm = t(
-                    langue,
-                    "cal_err_missing_perms",
-                    salon=channel.mention,
-                    defaut=f"⚠️ Je n'ai pas les permissions nécessaires (**Voir le salon**, **Envoyer des messages** et **Intégrer des liens**) dans {channel.mention}.",
-                )
-                return await interaction.followup.send(msg_perm, ephemeral=True)
-
-        data = await load_calendrier_async()
-        guild_id = str(interaction.guild_id)
-
-        if guild_id not in data["guilds"]:
-            data["guilds"][guild_id] = {"channel_id": None, "tracked_alliances": []}
-
-        data["guilds"][guild_id]["channel_id"] = channel.id
-        data["guilds"][guild_id]["gge_server"] = serveur
-        data["guilds"][guild_id]["langue"] = langue
-
-        await save_calendrier_async(data)
-
-        obs.record_guild_event(
-            "calendar_setup",
-            guild=interaction.guild,
-            user_id=interaction.user.id,
-            gge_server=serveur,
-            new_value=f"channel:{channel.id}",
-        )
-
-        msg = t(
-            langue,
-            "cal_setup_success",
-            salon=channel.mention,
-            defaut=f"{{e_check}} Le salon des alertes a été défini sur {channel.mention} pour le serveur **{serveur}**.",
-        )
-        await interaction.followup.send(msg)
-
     @app_commands.command(name="track", description="Adds an alliance to the automatic end-of-event report")
     @app_commands.autocomplete(alliance_name=alliance_autocomplete)
     @app_commands.describe(alliance_name="Name of the alliance to follow")
@@ -342,39 +289,6 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             defaut=f"{{e_nocheck}} L'alliance **{alliance_name}** a été retirée de la liste de suivi.",
         )
         await interaction.followup.send(msg_success)
-
-    @app_commands.command(name="stop", description="Disable calendar alerts and event reports for this server")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_guild=True)
-    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.guild_id)
-    async def c_stop(self, interaction: discord.Interaction):
-        try:
-            await interaction.response.defer(ephemeral=True)
-        except Exception as e:
-            logger.warning(f"❌ [Calendar] Defer failed sur /{interaction.command.name} : {e}")
-            return
-        langue, serveur = await get_server_config(interaction)
-
-        data = await load_calendrier_async()
-        guild_id = str(interaction.guild_id)
-
-        if guild_id in data.get("guilds", {}) and data["guilds"][guild_id].get("channel_id") is not None:
-            data["guilds"][guild_id]["channel_id"] = None
-            await save_calendrier_async(data)
-
-            obs.record_guild_event(
-                "calendar_stop", guild=interaction.guild, user_id=interaction.user.id, gge_server=serveur
-            )
-
-            msg = t(
-                langue,
-                "cal_stop_success",
-                defaut="🛑 **Calendrier désactivé.** Ce serveur ne recevra plus les alertes d'événements et les rapports d'alliance.",
-            )
-            await interaction.followup.send(msg)
-        else:
-            msg_fail = t(langue, "cal_stop_fail", defaut="{e_warning} Le calendrier n'était pas activé sur ce serveur.")
-            await interaction.followup.send(msg_fail)
 
     @app_commands.command(name="current", description="Displays the complete calendar of events")
     @app_commands.checks.cooldown(1, 2.0, key=lambda i: i.user.id)

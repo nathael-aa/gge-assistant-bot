@@ -4,18 +4,13 @@ import logging
 import os
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
-from emojis import emo
 from utils import (
     CONFIG_DIR,
-    GuardedView,
     format_num,
     get_api_headers,
-    get_guild_config,
-    get_server_config,
     load_json_async,
     save_json_async,
     t,
@@ -46,78 +41,6 @@ CAT_COLORS = {
 }
 
 
-class OffersSetupView(GuardedView):
-    def __init__(self, cog, guild_id: str, default_cats: list, alerts_file, base_desc: str, langue: str):
-        super().__init__(timeout=300)
-        self.cog = cog
-        self.guild_id = guild_id
-        self.alerts_file = alerts_file
-        self.base_desc = base_desc
-        self.langue = langue
-        self.selected_cats = default_cats
-
-        options = []
-        for key, (emoji, name_en) in CAT_MAPPING.items():
-            name_local = t(self.langue, f"offres_cat_{key}", defaut=name_en)
-            options.append(
-                discord.SelectOption(label=name_local, value=key, emoji=emoji, default=(key in default_cats))
-            )
-
-        self.select = discord.ui.Select(
-            placeholder=t(self.langue, "offres_select_cat", defaut="Select categories to track..."),
-            min_values=1,
-            max_values=len(options),
-            options=options,
-        )
-        self.select.callback = self.select_callback
-        self.add_item(self.select)
-
-        self.btn_confirm = discord.ui.Button(
-            label=t(self.langue, "offres_btn_confirm", defaut="Confirm ✅"), style=discord.ButtonStyle.success
-        )
-        self.btn_confirm.callback = self.confirm_callback
-        self.add_item(self.btn_confirm)
-
-    async def select_callback(self, interaction: discord.Interaction):
-        self.selected_cats = self.select.values
-        for opt in self.select.options:
-            opt.default = opt.value in self.selected_cats
-        await interaction.response.edit_message(view=self)
-
-    async def confirm_callback(self, interaction: discord.Interaction):
-        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
-        if "guilds" not in data:
-            data["guilds"] = {}
-
-        if self.guild_id in data["guilds"]:
-            data["guilds"][self.guild_id]["categories"] = self.selected_cats
-            prefs = data["guilds"][self.guild_id]
-            await save_json_async(self.alerts_file, data, ensure_ascii=False)
-
-            e_check = emo("e_check")
-            cats_localized = [t(self.langue, f"offres_cat_{v}", defaut=CAT_MAPPING[v][1]) for v in self.selected_cats]
-            cats_str = ", ".join(cats_localized)
-
-            # Texte modifié pour indiquer qu'on commence à surveiller (et non plus "Initializing the first scan...")
-            success_msg = t(
-                self.langue,
-                "offres_cat_saved",
-                cats=cats_str,
-                defaut=f"{e_check} **Categories saved!** Monitoring for future new offers...",
-            )
-
-            embed = interaction.message.embeds[0]
-            embed.description = f"{self.base_desc}\n\n{success_msg}"
-            embed.color = discord.Color.green()
-
-            await interaction.response.edit_message(content=None, embed=embed, view=None)
-
-            # Au lieu d'envoyer les offres, on initialise silencieusement le cache
-            channel = interaction.guild.get_channel(prefs["channel_id"])
-            if channel:
-                asyncio.create_task(self.cog.initialize_silent_cache(self.guild_id, prefs))
-
-
 class OffersCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -133,129 +56,6 @@ class OffersCog(commands.Cog):
 
     async def cog_unload(self):
         self.offers_tracker_task.cancel()
-
-    offers_group = app_commands.Group(
-        name="offers",
-        description="GGE offers and gifts tracker configuration",
-        default_permissions=discord.Permissions(manage_guild=True),
-    )
-
-    @offers_group.command(name="setup", description="Configure automatic alerts for new offers and gifts.")
-    @app_commands.describe(
-        channel="The channel where alerts will be sent",
-        profile="Select the player profile (Legendary or Normal)",
-        ping_role="Optional role to ping when new offers arrive",
-    )
-    @app_commands.choices(
-        profile=[
-            app_commands.Choice(name="Legendary (Level 70 / LL 950+)", value="legendary"),
-            app_commands.Choice(name="Normal (Level 70 / LL 0)", value="normal"),
-        ]
-    )
-    @app_commands.checks.cooldown(1, 300, key=lambda i: i.guild_id)
-    async def offers_setup(
-        self,
-        interaction: discord.Interaction,
-        channel: discord.TextChannel,
-        profile: app_commands.Choice[str],
-        ping_role: discord.Role = None,
-    ):
-        langue, gge_server = await get_guild_config(interaction)
-        guild_id = str(interaction.guild.id)
-
-        # Offers are posted in a thread under a parent message: without these rights they would be lost.
-        perms = channel.permissions_for(interaction.guild.me)
-        if not (
-            perms.view_channel
-            and perms.send_messages
-            and perms.embed_links
-            and perms.create_public_threads
-            and perms.send_messages_in_threads
-        ):
-            msg = t(
-                langue,
-                "hub_setup_perms",
-                salon=channel.mention,
-                defaut="{e_error} Je dois avoir la permission de voir le salon, d'envoyer des messages, des embeds et de **créer des fils de discussion (threads)** dans {salon}.",
-            )
-            return await interaction.response.send_message(msg, ephemeral=True)
-
-        legendary_level = 950 if profile.value == "legendary" else 0
-
-        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
-        if "guilds" not in data:
-            data["guilds"] = {}
-
-        default_cats = data["guilds"].get(guild_id, {}).get("categories", ["promos"])
-
-        ping_val = None
-        if ping_role:
-            ping_val = "@everyone" if ping_role.is_default() else ping_role.mention
-
-        data["guilds"][guild_id] = {
-            "gge_server": gge_server,
-            "channel_id": channel.id,
-            "lang": langue,
-            "legendary": legendary_level,
-            "categories": default_cats,
-            "ping_role": ping_val,
-        }
-        await save_json_async(self.alerts_file, data, ensure_ascii=False)
-
-        prof_str = "Lvl 70 | LL 950+" if legendary_level == 950 else "Lvl 70 | LL 0"
-
-        base_desc = t(
-            langue,
-            "offres_setup_base_desc_opti",
-            prof=prof_str,
-            channel=channel.mention,
-            defaut=f"New offers for profile `{prof_str}` will be sent to {channel.mention} (Prices in EUR).",
-        )
-
-        if ping_val:
-            base_desc += f"\n🔔 **Ping:** {ping_val}"
-
-        prompt_desc = t(
-            langue,
-            "offres_setup_prompt",
-            defaut="\n\n👇 **Select the categories you want to monitor, then click Confirm:**",
-        )
-
-        view = OffersSetupView(self, guild_id, default_cats, self.alerts_file, base_desc, langue)
-
-        embed = discord.Embed(
-            title=t(langue, "offres_setup_title", defaut="🛒 Offers Tracker Configuration"),
-            description=base_desc + prompt_desc,
-            color=discord.Color.blue(),
-        )
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
-
-    @offers_setup.error
-    async def offers_setup_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            langue, _ = await get_server_config(interaction)
-            msg = t(
-                langue,
-                "cooldown_msg",
-                sec=int(error.retry_after),
-                defaut=f"⏳ Please wait **{int(error.retry_after)}s** before using this command again.",
-            )
-            await interaction.response.send_message(msg, ephemeral=True)
-
-    @offers_group.command(name="stop", description="Disable the offers tracker for this server.")
-    async def offers_stop(self, interaction: discord.Interaction):
-        langue, _ = await get_server_config(interaction)
-        guild_id = str(interaction.guild.id)
-        data = await load_json_async(self.alerts_file, {"guilds": {}}, "load_offers_alerts")
-
-        if "guilds" in data and guild_id in data["guilds"]:
-            del data["guilds"][guild_id]
-            await save_json_async(self.alerts_file, data, ensure_ascii=False)
-            msg = t(langue, "offres_stop_success", defaut="🛑 The offers tracker has been disabled on this server.")
-            await interaction.response.send_message(msg, ephemeral=True)
-        else:
-            msg = t(langue, "offres_stop_fail", defaut="⚠️ The tracker was not enabled on this server.")
-            await interaction.response.send_message(msg, ephemeral=True)
 
     def clean_gge_text(self, text: str) -> str:
         if not text:

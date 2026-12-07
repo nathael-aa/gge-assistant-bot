@@ -41,7 +41,7 @@
 | **Bot Core** | `discord.py` | Slash commands, Discord events and the background loops: radar, fortress and rival scans, Storm Islands alerts, event calendar, offers tracker, Community Hub news, daily server scans. |
 | **GGE-Tracker API** | `REST` | Main data source: players, alliances, server map dumps, castles, offers and the list of game servers. |
 | **Empire-API** | `REST` | Hosted instance of `danadum/empire-api` (`empire-api.fly.dev`), used for live event rankings straight from the game servers. |
-| **GGE Community Hub** | `REST` | Official Goodgame announcements, relayed to the servers that subscribed with `/hub setup`. |
+| **GGE Community Hub** | `REST` | Official Goodgame announcements, relayed to the servers that subscribed with `/server-setup`. |
 | **Web Server** | `aiohttp.web` | Port 5011 (published as 60011): receives Top.gg upvotes (`POST /dblwebhook`) to grant a 7-day ad-free shield, and answers `GET /` for the Docker healthcheck. |
 | **Data Storage** | `JSON` | Local flat files for profiles, server configurations, radars, votes and daily server scans. |
 | **Telemetry** | `ClickHouse` + `Grafana` | Optional. Commands, outbound HTTP calls, errors, alerts, scans and a health heartbeat, shown in two Grafana dashboards. |
@@ -173,18 +173,13 @@ Essential commands to configure the bot, link accounts, and interact with the ec
 | `/vote` \| `/support` | Vote on Top.gg (grants a 7-day ad-free shield) or join the support server. |
 
 ### 🧭 Server Configuration (admins)
-The first server-wide setup saves the server's language and GGE server; every later module setup reuses them. Use `/server-setup` to change them.
+The first `/server-setup` saves the server's language and GGE server; use its `language` and `server` options to change them. Storm modules are only offered on GGE servers where GGE-Tracker provides them.
 
 | Command | Description |
 |---|---|
 | `/server-setup` | Interactive wizard that configures the server's language, GGE server and every alert module. Optional `language` and `server` options. |
-| `/calendar setup` / `stop` | Choose or remove the channel for automated event calendar alerts. |
+| `/server-stop` | Stop one alert module (news, patchnotes, Hub alerts, calendar, Storm Islands, Storm forts, radar, offers) or all of them. Watch lists are kept. |
 | `/calendar track` / `untrack` | Manage the alliances included in the end-of-event performance reports. |
-| `/hub setup` / `stop` | Relay or stop the official GGE Community Hub announcements. |
-| `/offers setup` / `stop` | Automated alerts for new in-game offers and gifts. |
-| `/radar server setup` | Choose the channel for the server-wide war radar. |
-| `/storm setup_isles` / `stop_isles` | Automated alerts for respawning Storm resource islands. |
-| `/storm setup_forts` / `stop_forts` | Automated alerts for returning Storm forts. |
 
 ### 📅 Events & Community
 Live tracking of game events and alliance performance.
