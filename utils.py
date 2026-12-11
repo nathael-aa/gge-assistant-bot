@@ -789,6 +789,23 @@ async def event_autocomplete(interaction: discord.Interaction, current: str):
 # ========================================
 
 
+def index_scan_by_id(local_data: dict, alliance_id, alliance_name: str) -> tuple[dict, set]:
+    """Scan players by exact player id, and the ids of the alliance's members.
+
+    Every id ends with the server's 3 digits (...164 on E4K_FR1), so one id can start another
+    (60061 / 600616061): never match on a prefix.
+    """
+    player_dict, members = {}, set()
+    wanted_alliance = str(alliance_id)
+    for p_name, p_info in local_data.items():
+        pid = str(p_info.get("player_id", p_info.get("id", "")))
+        player_dict[pid] = p_name
+        p_all_id = str(p_info.get("allianceId", p_info.get("alliance_id", "")))
+        if (p_all_id and p_all_id == wanted_alliance) or str(p_info.get("allianceName", "")).lower() == alliance_name.lower():
+            members.add(pid)
+    return player_dict, members
+
+
 async def generer_rapport_alliance_embed(
     bot,
     event_name,
@@ -866,35 +883,8 @@ async def generer_rapport_alliance_embed(
         )
         return None, msg, None, None
 
-    player_dict = {}
-    alliance_members = set()
-
     cache = await get_cached_data(serveur_cible)
-    local_data = cache.get("players_data", {})
-
-    api_pids = set(str(entry.get("player_id")) for entry in best_history)
-
-    for p_name, p_info in local_data.items():
-        local_pid = str(p_info.get("player_id", p_info.get("id", "")))
-
-        matched_pid = local_pid
-        for api_pid in api_pids:
-            if api_pid == local_pid or api_pid.startswith(local_pid) or local_pid.startswith(api_pid):
-                matched_pid = api_pid
-                break
-
-        player_dict[matched_pid] = p_name
-
-        p_all_id = str(p_info.get("allianceId", p_info.get("alliance_id", "")))
-        is_in_alliance = False
-
-        if p_all_id and (str(alliance_id).startswith(p_all_id) or p_all_id.startswith(str(alliance_id))):
-            is_in_alliance = True
-        elif str(p_info.get("allianceName", "")).lower() == alliance_name.lower():
-            is_in_alliance = True
-
-        if is_in_alliance:
-            alliance_members.add(matched_pid)
+    player_dict, alliance_members = index_scan_by_id(cache.get("players_data", {}), alliance_id, alliance_name)
 
     cutoff_str = ""
     if best_history:
