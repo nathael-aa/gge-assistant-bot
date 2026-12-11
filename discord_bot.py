@@ -52,6 +52,7 @@ from utils import (
     save_json_async,
     save_surveillance_async,
     t,
+    warn_if_late,
     write_text_atomic,
 )
 
@@ -1445,6 +1446,7 @@ class GGEAssistantBot(commands.Bot):
     # VIDEUR
     # ==========================================
     async def global_interaction_check(self, interaction: discord.Interaction) -> bool:
+        warn_if_late(interaction, f"{interaction.type.name} {(interaction.data or {}).get('name', '?')}")
         if interaction.type == discord.InteractionType.autocomplete:
             return True
 

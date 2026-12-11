@@ -18,7 +18,7 @@ import observability as obs
 from emojis import DICT_EMOJIS, emo
 
 logger = logging.getLogger("GGE_Bot")
-BOT_VERSION = "GGE Assistant • Version 1.4.7"
+BOT_VERSION = "GGE Assistant • Version 1.4.8"
 
 # ========================================
 # ⚙️ GESTION DES CHEMINS & DOSSIER
@@ -306,10 +306,27 @@ async def component_allowed(interaction: discord.Interaction) -> bool:
     return False
 
 
+# Discord allows 3 s to acknowledge: older than this on arrival, the bot has almost no time left.
+LATE_INTERACTION_S = 2.0
+
+
+def warn_if_late(interaction: discord.Interaction, what: str) -> None:
+    """Log an interaction that is already old when the bot starts handling it.
+
+    A "10062 Unknown interaction" with this warning just before = delivered late (Discord, network or a blocked
+    loop); without it = it reached the handler in time and the bot was slow to answer. The age is measured against
+    the local clock: a clock that is off by seconds makes every interaction look late.
+    """
+    age = (discord.utils.utcnow() - interaction.created_at).total_seconds()
+    if age > LATE_INTERACTION_S:
+        logger.warning(f"⚠️ [Interaction] Reçue avec {age:.1f} s de retard : {what}.")
+
+
 class GuardedView(discord.ui.View):
     """Base view for every bot view with callbacks: applies `component_allowed` before any click."""
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        warn_if_late(interaction, type(self).__name__)
         return await component_allowed(interaction)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:
@@ -801,7 +818,8 @@ def index_scan_by_id(local_data: dict, alliance_id, alliance_name: str) -> tuple
         pid = str(p_info.get("player_id", p_info.get("id", "")))
         player_dict[pid] = p_name
         p_all_id = str(p_info.get("allianceId", p_info.get("alliance_id", "")))
-        if (p_all_id and p_all_id == wanted_alliance) or str(p_info.get("allianceName", "")).lower() == alliance_name.lower():
+        same_alliance_id = bool(p_all_id) and p_all_id == wanted_alliance
+        if same_alliance_id or str(p_info.get("allianceName", "")).lower() == alliance_name.lower():
             members.add(pid)
     return player_dict, members
 
