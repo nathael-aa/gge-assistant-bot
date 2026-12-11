@@ -114,6 +114,7 @@
 │   ├── test_ggetracker_v26.py
 │   ├── test_guild_config.py
 │   ├── test_hub_retitled.py
+│   ├── test_interaction_age.py
 │   ├── test_maintenance_alerts.py
 │   ├── test_radar_filters.py
 │   ├── test_radar_keys.py
@@ -137,7 +138,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 71 files
+13 directories, 72 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
