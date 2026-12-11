@@ -110,6 +110,7 @@
 │   ├── test_calendar_year.py
 │   ├── test_catalog_diff.py
 │   ├── test_emojis_sync.py
+│   ├── test_event_report_ids.py
 │   ├── test_ggetracker_v26.py
 │   ├── test_guild_config.py
 │   ├── test_hub_retitled.py
@@ -136,7 +137,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 70 files
+13 directories, 71 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
