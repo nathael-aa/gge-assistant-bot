@@ -1014,14 +1014,17 @@ class RadarSpyMixin:
                 # Copy back only the tracking fields this loop writes, so their subscription changes are kept.
                 # The read is strict: an unreadable file raises instead of being rewritten from this snapshot.
                 snapshot = data
+                # Taken now, forgotten only once the write has succeeded (below): a failed write keeps the purges.
+                users_to_purge = set(self.users_to_purge)
+                guilds_to_purge = set(self.guilds_to_purge)
                 async with surveillance_transaction() as data:
                     for kind, fields in RADAR_LOOP_FIELDS.items():
                         for obj_id, fresh_info in data.get(kind, {}).items():
                             old_info = snapshot.get(kind, {}).get(obj_id, {})
                             fresh_info.update({k: old_info[k] for k in fields if k in old_info})
 
-                    if self.users_to_purge:
-                        for uid in self.users_to_purge:
+                    if users_to_purge:
+                        for uid in users_to_purge:
                             for p_id in list(data.get("players", {}).keys()):
                                 if uid in data["players"][p_id].get("abonnes", {}):
                                     del data["players"][p_id]["abonnes"][uid]
@@ -1038,11 +1041,8 @@ class RadarSpyMixin:
                                     ].get("guild_abonnes", {}):
                                         del data["alliances"][a_id]
 
-                        logger.info(f"🧹 [Radar Spy] Purge MP terminée pour {len(self.users_to_purge)} compte(s).")
-                        self.users_to_purge.clear()
-
-                    if self.guilds_to_purge:
-                        for gid in self.guilds_to_purge:
+                    if guilds_to_purge:
+                        for gid in guilds_to_purge:
                             if gid in data.get("guild_configs", {}):
                                 del data["guild_configs"][gid]
 
@@ -1062,8 +1062,13 @@ class RadarSpyMixin:
                                     ].get("guild_abonnes", {}):
                                         del data["alliances"][a_id]
 
-                        logger.info(f"🧹 [Radar Spy] Purge Guilds terminée pour {len(self.guilds_to_purge)} serveur(s).")
-                        self.guilds_to_purge.clear()
+                # Forgotten only now that the write has succeeded: a failed write keeps them for the next run.
+                if users_to_purge:
+                    logger.info(f"🧹 [Radar Spy] Purge MP terminée pour {len(users_to_purge)} compte(s).")
+                if guilds_to_purge:
+                    logger.info(f"🧹 [Radar Spy] Purge Guilds terminée pour {len(guilds_to_purge)} serveur(s).")
+                self.users_to_purge.difference_update(users_to_purge)
+                self.guilds_to_purge.difference_update(guilds_to_purge)
 
         except Exception as e:
             logger.error(f"❌ [RADAR CRASH] : {traceback.format_exc()}")

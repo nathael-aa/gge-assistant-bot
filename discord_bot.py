@@ -888,6 +888,18 @@ class GGEAssistantBot(commands.Bot):
             return web.Response(status=401, text="Signature déjà utilisée")
         self._seen_vote_sigs[parts["v1"]] = seen_at
 
+        now = datetime.now()
+        try:
+            async with json_transaction(VOTES_FILE, {}, "load_votes") as votes_data:
+                votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
+        except Exception as e:
+            # Not granted: forget the signature and answer 503, so top.gg retries the vote instead of losing it.
+            self._seen_vote_sigs.pop(parts["v1"], None)
+            logger.error(f"❌ [Webhook] Erreur lors de la sauvegarde : {e}")
+            obs.record_error(source="webhook", scope="topgg_save", exception=e, cog="core")
+            obs.record_vote(accepted=False, reject_reason="votes_write_failed", signature_version="v1")
+            return web.Response(status=503, text="Votes unavailable")
+
         obs.record_vote(
             user_id=int(user_id) if str(user_id).isdigit() else 0,
             source="webhook",
@@ -914,14 +926,6 @@ class GGEAssistantBot(commands.Bot):
                     obs.spawn(webhook.send(embed=embed, username="GGE Top.gg 🏆"))
                 except Exception as e:
                     logger.warning(f"⚠️ [Webhook] Impossible d'envoyer la notification de vote admin : {e}")
-
-        now = datetime.now()
-        try:
-            async with json_transaction(VOTES_FILE, {}, "load_votes") as votes_data:
-                votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
-        except Exception as e:
-            logger.error(f"❌ [Webhook] Erreur lors de la sauvegarde : {e}")
-            obs.record_error(source="webhook", scope="topgg_save", exception=e, cog="core")
 
         try:
             user = self.get_user(int(user_id)) or await self.fetch_user(int(user_id))
