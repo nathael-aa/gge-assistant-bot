@@ -9,8 +9,11 @@ from discord.ext import commands, tasks
 import observability as obs
 from utils import (
     CONFIG_DIR,
+    async_json_dump,
+    async_json_load,
     format_num,
     get_api_headers,
+    get_file_lock,
     load_json_async,
     save_json_async,
     t,
@@ -209,6 +212,23 @@ class OffersCog(commands.Cog):
         if cache_modified:
             await save_json_async(self.cache_file, cache, ensure_ascii=False)
 
+    async def forget_channel(self, channel_id: int):
+        """Drop the offer alerts of a deleted channel. Never raises: the delivery loop must reach the cache save."""
+        try:
+            async with get_file_lock(self.alerts_file):
+                data = await async_json_load(self.alerts_file)  # raises when unreadable: never rewrite the file then
+                guilds = data.get("guilds", {})
+                # Compared under the lock: a channel set again by /server-setup in the meantime is kept.
+                dead = [guild_id for guild_id, prefs in guilds.items() if prefs.get("channel_id") == channel_id]
+                for guild_id in dead:
+                    del guilds[guild_id]
+                if dead:
+                    await async_json_dump(self.alerts_file, data)
+                    logger.warning(f"🧹 [Offers] Canal {channel_id} supprimé : alertes retirées ({', '.join(dead)}).")
+        except Exception as e:
+            logger.error(f"❌ [Offers] Retrait du canal {channel_id} impossible : {e}")
+            obs.record_error(source="task", scope="offers_forget_channel", exception=e, cog="offers")
+
     @tasks.loop(hours=12)
     async def offers_tracker_task(self):
         """Scans GGE-Tracker every 12 hours. Envois espacés pour éviter le rate-limit Discord."""
@@ -318,6 +338,8 @@ class OffersCog(commands.Cog):
                     pass
                 except Exception as e:
                     logger.error(f"❌ [Offers] Impossible d'envoyer les nouvelles offres (Canal {channel_id}): {e}")
+                    if isinstance(e, discord.NotFound) and e.code == 10003:  # Unknown Channel: deleted for good
+                        await self.forget_channel(channel_id)
 
                 await asyncio.sleep(5.0)  # 👈 Délai crucial entre chaque serveur
 
