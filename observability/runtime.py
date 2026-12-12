@@ -130,8 +130,9 @@ async def stop() -> None:
         try:
             recorders.sweep_pending()
             await _client.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            _log.warning("❌ [Metrics] Arrêt du client ClickHouse incomplet : %s", e)
+    await recorders.close_webhook_session()
 
 
 def get_client() -> ClickHouseClient | None:
@@ -160,16 +161,16 @@ def collect_status(bot) -> dict:
                 if isinstance(attribute, Loop) and name not in tasks:
                     try:
                         tasks[name] = int(getattr(owner, name).is_running())
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        _log.debug("Lecture de l'état de la boucle %s impossible : %s", name, e)
 
     maintenance = bool(getattr(bot, "maintenance_mode", False))
     cached_players = 0
     try:
         # Adaptation pour utiliser cache_mngr.server_data
         cached_players = sum(len(v.get("players", [])) for v in cache_mngr.server_data.values())
-    except Exception:
-        pass
+    except Exception as e:
+        _log.debug("Comptage du cache joueurs impossible : %s", e)
 
     return {
         "state": "maintenance" if maintenance else "online",
@@ -207,9 +208,9 @@ async def _heartbeat_loop(bot) -> None:
                 await sync_registry(bot)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            # The heartbeat must never kill its own task
-            pass
+        except Exception as e:
+            # The heartbeat must never kill its own task, but its failures must not vanish either.
+            _log.warning("❌ [Metrics] Heartbeat en échec (la boucle continue) : %s", e)
 
 
 async def sync_registry(bot) -> None:

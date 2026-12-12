@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+# Digest épinglé (index multi-architecture) : Dependabot (ecosystem docker) propose les mises à jour
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 # === CORRECTION DES VULNÉRABILITÉS TRIVY ===
 # La CI passe la date du jour : sans elle, le cache rejouait un vieil upgrade (OpenSSL 3.5.9 alors que la 3.5.10 corrigeait 2 CVE).
@@ -18,7 +19,7 @@ WORKDIR /app
 COPY requirements.txt .
 
 # 2. Installer les dépendances et préparer l'arborescence avec les bonnes permissions (UID/GID 1001)
-RUN pip install --no-cache-dir -r requirements.txt && \
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt && \
     mkdir -p data/server_scans data/alliance_scans data/player_details data/events_scans logs assets/emojis && \
     chown -R 1001:1001 /app
 

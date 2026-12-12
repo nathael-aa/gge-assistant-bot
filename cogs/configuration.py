@@ -18,6 +18,7 @@ from utils import (
     get_file_lock,
     get_guild_config,
     get_server_config,
+    json_transaction,
     load_configuration_async,
     load_json_async,
     t,
@@ -601,7 +602,7 @@ class ServerSetupWizard(GuardedView):
 
         hub_cog = self.cog.bot.get_cog("GGEHubCommunityCog")
         if hub_cog and hub_posts:
-            asyncio.create_task(self._post_latest_news(hub_cog, hub_posts))
+            obs.spawn(self._post_latest_news(hub_cog, hub_posts))
 
     async def _post_latest_news(self, hub_cog, posts):
         for category, settings in posts:
@@ -739,252 +740,228 @@ class ServerSetupWizard(GuardedView):
 
         # 1. Hub / News / Patchnotes / Alerts (hub_community.json)
         hub_file = self.servers_dir / "hub_community.json"
-        async with get_file_lock(hub_file):
-            hub_data = {"guilds": {}}
-            if os.path.exists(hub_file):
-                try:
-                    hub_data = await async_json_load(hub_file) or {"guilds": {}}
-                except Exception:
-                    pass
+        try:
+            async with json_transaction(
+                hub_file, {"guilds": {}}, "setup_hub", indent=4, ensure_ascii=False
+            ) as hub_data:
+                if "guilds" not in hub_data:
+                    hub_data["guilds"] = {}
+                if guild_id not in hub_data["guilds"]:
+                    hub_data["guilds"][guild_id] = {}
 
-            if "guilds" not in hub_data:
-                hub_data["guilds"] = {}
-            if guild_id not in hub_data["guilds"]:
-                hub_data["guilds"][guild_id] = {}
+                hub_data["guilds"][guild_id]["gge_server"] = self.gge_server
+                hub_data["guilds"][guild_id]["langue"] = self.lang
 
-            hub_data["guilds"][guild_id]["gge_server"] = self.gge_server
-            hub_data["guilds"][guild_id]["langue"] = self.lang
+                for old_key in ["news_channel_id", "news_ping_role", "patchnotes_channel_id", "patchnotes_ping_role"]:
+                    hub_data["guilds"][guild_id].pop(old_key, None)
 
-            for old_key in ["news_channel_id", "news_ping_role", "patchnotes_channel_id", "patchnotes_ping_role"]:
-                hub_data["guilds"][guild_id].pop(old_key, None)
+                if self.data["news"]["disabled"]:
+                    hub_data["guilds"][guild_id].pop("news", None)
+                    recap.append(f"• **News:** *{lbl_disabled}*")
+                elif self.data["news"]["channel_id"]:
+                    hub_data["guilds"][guild_id]["news"] = {
+                        "channel_id": self.data["news"]["channel_id"],
+                        "role": self.format_ping(self.data["news"]["ping_role"]),
+                    }
+                    c = self.guild.get_channel(self.data["news"]["channel_id"])
+                    recap.append(f"• **News:** {c.mention if c else 'Set'}")
 
-            if self.data["news"]["disabled"]:
-                hub_data["guilds"][guild_id].pop("news", None)
-                recap.append(f"• **News:** *{lbl_disabled}*")
-            elif self.data["news"]["channel_id"]:
-                hub_data["guilds"][guild_id]["news"] = {
-                    "channel_id": self.data["news"]["channel_id"],
-                    "role": self.format_ping(self.data["news"]["ping_role"]),
-                }
-                c = self.guild.get_channel(self.data["news"]["channel_id"])
-                recap.append(f"• **News:** {c.mention if c else 'Set'}")
+                if self.data["patchnotes"]["disabled"]:
+                    hub_data["guilds"][guild_id].pop("patchnotes", None)
+                    recap.append(f"• **Patchnotes:** *{lbl_disabled}*")
+                elif self.data["patchnotes"]["channel_id"]:
+                    hub_data["guilds"][guild_id]["patchnotes"] = {
+                        "channel_id": self.data["patchnotes"]["channel_id"],
+                        "role": self.format_ping(self.data["patchnotes"]["ping_role"]),
+                    }
+                    c = self.guild.get_channel(self.data["patchnotes"]["channel_id"])
+                    recap.append(f"• **Patchnotes:** {c.mention if c else 'Set'}")
 
-            if self.data["patchnotes"]["disabled"]:
-                hub_data["guilds"][guild_id].pop("patchnotes", None)
-                recap.append(f"• **Patchnotes:** *{lbl_disabled}*")
-            elif self.data["patchnotes"]["channel_id"]:
-                hub_data["guilds"][guild_id]["patchnotes"] = {
-                    "channel_id": self.data["patchnotes"]["channel_id"],
-                    "role": self.format_ping(self.data["patchnotes"]["ping_role"]),
-                }
-                c = self.guild.get_channel(self.data["patchnotes"]["channel_id"])
-                recap.append(f"• **Patchnotes:** {c.mention if c else 'Set'}")
+                if self.data["hub_alerts"]["disabled"]:
+                    hub_data["guilds"][guild_id].pop("alerts", None)
+                    recap.append(f"• **Hub Alerts:** *{lbl_disabled}*")
+                elif self.data["hub_alerts"]["channel_id"]:
+                    hub_data["guilds"][guild_id]["alerts"] = {
+                        "channel_id": self.data["hub_alerts"]["channel_id"],
+                        "role": self.format_ping(self.data["hub_alerts"]["ping_role"]),
+                    }
+                    c = self.guild.get_channel(self.data["hub_alerts"]["channel_id"])
+                    recap.append(f"• **Hub Alerts:** {c.mention if c else 'Set'}")
 
-            if self.data["hub_alerts"]["disabled"]:
-                hub_data["guilds"][guild_id].pop("alerts", None)
-                recap.append(f"• **Hub Alerts:** *{lbl_disabled}*")
-            elif self.data["hub_alerts"]["channel_id"]:
-                hub_data["guilds"][guild_id]["alerts"] = {
-                    "channel_id": self.data["hub_alerts"]["channel_id"],
-                    "role": self.format_ping(self.data["hub_alerts"]["ping_role"]),
-                }
-                c = self.guild.get_channel(self.data["hub_alerts"]["channel_id"])
-                recap.append(f"• **Hub Alerts:** {c.mention if c else 'Set'}")
+                if not any(k in hub_data["guilds"][guild_id] for k in ("news", "patchnotes", "alerts")):
+                    del hub_data["guilds"][guild_id]
 
-            if not any(k in hub_data["guilds"][guild_id] for k in ("news", "patchnotes", "alerts")):
-                del hub_data["guilds"][guild_id]
-
-            try:
-                await async_json_dump(hub_file, hub_data, indent=4)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Échec de sauvegarde hub_community.json : {e}")
+        except Exception as e:
+            logger.error(f"❌ [Configuration] Échec de sauvegarde hub_community.json : {e}")
 
         # 2. Calendar (calendrier.json)
         cal_file = self.servers_dir / "calendrier.json"
-        async with get_file_lock(cal_file):
-            cal_data = {"guilds": {}, "notified": [], "cached_events": []}
-            if os.path.exists(cal_file):
-                try:
-                    cal_data = await async_json_load(cal_file) or {"guilds": {}, "notified": [], "cached_events": []}
-                except Exception:
-                    pass
+        try:
+            async with json_transaction(
+                cal_file,
+                {"guilds": {}, "notified": [], "cached_events": []},
+                "setup_calendar",
+                indent=4,
+                ensure_ascii=False,
+            ) as cal_data:
+                if "guilds" not in cal_data:
+                    cal_data["guilds"] = {}
+                if guild_id not in cal_data["guilds"]:
+                    cal_data["guilds"][guild_id] = {}
 
-            if "guilds" not in cal_data:
-                cal_data["guilds"] = {}
-            if guild_id not in cal_data["guilds"]:
-                cal_data["guilds"][guild_id] = {}
+                cal_data["guilds"][guild_id]["gge_server"] = self.gge_server
+                cal_data["guilds"][guild_id]["langue"] = self.lang
+                cal_data["guilds"][guild_id].setdefault("tracked_alliances", [])
 
-            cal_data["guilds"][guild_id]["gge_server"] = self.gge_server
-            cal_data["guilds"][guild_id]["langue"] = self.lang
-            cal_data["guilds"][guild_id].setdefault("tracked_alliances", [])
+                if self.data["calendar"]["disabled"]:
+                    cal_data["guilds"][guild_id].pop("channel_id", None)
+                    cal_data["guilds"][guild_id].pop("ping_role", None)
+                    recap.append(f"• **Calendar:** *{lbl_disabled}*")
+                elif self.data["calendar"]["channel_id"]:
+                    cal_data["guilds"][guild_id]["channel_id"] = self.data["calendar"]["channel_id"]
+                    cal_data["guilds"][guild_id].pop("ping_role", None)
+                    c = self.guild.get_channel(self.data["calendar"]["channel_id"])
+                    recap.append(f"• **Calendar:** {c.mention if c else 'Set'}")
 
-            if self.data["calendar"]["disabled"]:
-                cal_data["guilds"][guild_id].pop("channel_id", None)
-                cal_data["guilds"][guild_id].pop("ping_role", None)
-                recap.append(f"• **Calendar:** *{lbl_disabled}*")
-            elif self.data["calendar"]["channel_id"]:
-                cal_data["guilds"][guild_id]["channel_id"] = self.data["calendar"]["channel_id"]
-                cal_data["guilds"][guild_id].pop("ping_role", None)
-                c = self.guild.get_channel(self.data["calendar"]["channel_id"])
-                recap.append(f"• **Calendar:** {c.mention if c else 'Set'}")
+                if not cal_data["guilds"][guild_id].get("channel_id") and not cal_data["guilds"][guild_id].get(
+                    "tracked_alliances"
+                ):
+                    del cal_data["guilds"][guild_id]
 
-            if not cal_data["guilds"][guild_id].get("channel_id") and not cal_data["guilds"][guild_id].get(
-                "tracked_alliances"
-            ):
-                del cal_data["guilds"][guild_id]
-
-            try:
-                await async_json_dump(cal_file, cal_data, indent=4)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Échec de sauvegarde calendrier.json : {e}")
+        except Exception as e:
+            logger.error(f"❌ [Configuration] Échec de sauvegarde calendrier.json : {e}")
 
         # 3 & 4. Storm Isle & Forts (storm_alerts.json)
         storm_file = self.servers_dir / "storm_alerts.json"
-        async with get_file_lock(storm_file):
-            storm_data = {"guilds": {}}
-            if os.path.exists(storm_file):
-                try:
-                    storm_data = await async_json_load(storm_file) or {"guilds": {}}
-                except Exception:
-                    pass
+        try:
+            async with json_transaction(
+                storm_file, {"guilds": {}}, "setup_storm", indent=4, ensure_ascii=False
+            ) as storm_data:
+                if "guilds" not in storm_data:
+                    storm_data["guilds"] = {}
 
-            if "guilds" not in storm_data:
-                storm_data["guilds"] = {}
+                if not self.data["isle"]["disabled"] or not self.data["forts"]["disabled"]:
+                    if guild_id not in storm_data["guilds"]:
+                        storm_data["guilds"][guild_id] = {}
+                    storm_data["guilds"][guild_id]["gge_server"] = self.gge_server
+                    storm_data["guilds"][guild_id]["langue"] = self.lang
 
-            if not self.data["isle"]["disabled"] or not self.data["forts"]["disabled"]:
-                if guild_id not in storm_data["guilds"]:
-                    storm_data["guilds"][guild_id] = {}
-                storm_data["guilds"][guild_id]["gge_server"] = self.gge_server
-                storm_data["guilds"][guild_id]["langue"] = self.lang
+                if self.data["isle"]["disabled"]:
+                    if guild_id in storm_data["guilds"]:
+                        storm_data["guilds"][guild_id].pop("isle_channel_id", None)
+                    if self.module_storm_active:
+                        recap.append(f"• **Storm Isles:** *{lbl_disabled}*")
+                elif self.data["isle"]["channel_id"]:
+                    storm_data["guilds"][guild_id]["isle_channel_id"] = self.data["isle"]["channel_id"]
+                    storm_data["guilds"][guild_id]["isle_ping_role"] = self.format_ping(self.data["isle"]["ping_role"])
+                    storm_data["guilds"][guild_id]["isle_ping_small"] = self.data["isle"]["ping_small"]
+                    storm_data["guilds"][guild_id]["isle_ping_big"] = self.data["isle"]["ping_big"]
 
-            if self.data["isle"]["disabled"]:
+                    c_isle = self.guild.get_channel(self.data["isle"]["channel_id"])
+                    recap.append(f"• **Storm Isles:** {c_isle.mention if c_isle else 'Set'}")
+
+                if self.data["forts"]["disabled"]:
+                    if guild_id in storm_data["guilds"]:
+                        storm_data["guilds"][guild_id].pop("fort_channel_id", None)
+                    if self.module_storm_active:
+                        recap.append(f"• **Storm Fortresses:** *{lbl_disabled}*")
+                elif self.data["forts"]["channel_id"]:
+                    storm_data["guilds"][guild_id]["fort_channel_id"] = self.data["forts"]["channel_id"]
+                    storm_data["guilds"][guild_id]["fort_ping_role"] = self.format_ping(self.data["forts"]["ping_role"])
+                    storm_data["guilds"][guild_id]["fort_min_level"] = self.data["forts"]["min_level"]
+
+                    c_forts = self.guild.get_channel(self.data["forts"]["channel_id"])
+                    recap.append(
+                        f"• **Storm Fortresses:** {c_forts.mention if c_forts else 'Set'} (Lvl: `{self.data['forts']['min_level']}+`)"
+                    )
+
                 if guild_id in storm_data["guilds"]:
-                    storm_data["guilds"][guild_id].pop("isle_channel_id", None)
-                if self.module_storm_active:
-                    recap.append(f"• **Storm Isles:** *{lbl_disabled}*")
-            elif self.data["isle"]["channel_id"]:
-                storm_data["guilds"][guild_id]["isle_channel_id"] = self.data["isle"]["channel_id"]
-                storm_data["guilds"][guild_id]["isle_ping_role"] = self.format_ping(self.data["isle"]["ping_role"])
-                storm_data["guilds"][guild_id]["isle_ping_small"] = self.data["isle"]["ping_small"]
-                storm_data["guilds"][guild_id]["isle_ping_big"] = self.data["isle"]["ping_big"]
+                    if not storm_data["guilds"][guild_id].get("isle_channel_id") and not storm_data["guilds"][guild_id].get(
+                        "fort_channel_id"
+                    ):
+                        del storm_data["guilds"][guild_id]
 
-                c_isle = self.guild.get_channel(self.data["isle"]["channel_id"])
-                recap.append(f"• **Storm Isles:** {c_isle.mention if c_isle else 'Set'}")
-
-            if self.data["forts"]["disabled"]:
-                if guild_id in storm_data["guilds"]:
-                    storm_data["guilds"][guild_id].pop("fort_channel_id", None)
-                if self.module_storm_active:
-                    recap.append(f"• **Storm Fortresses:** *{lbl_disabled}*")
-            elif self.data["forts"]["channel_id"]:
-                storm_data["guilds"][guild_id]["fort_channel_id"] = self.data["forts"]["channel_id"]
-                storm_data["guilds"][guild_id]["fort_ping_role"] = self.format_ping(self.data["forts"]["ping_role"])
-                storm_data["guilds"][guild_id]["fort_min_level"] = self.data["forts"]["min_level"]
-
-                c_forts = self.guild.get_channel(self.data["forts"]["channel_id"])
-                recap.append(
-                    f"• **Storm Fortresses:** {c_forts.mention if c_forts else 'Set'} (Lvl: `{self.data['forts']['min_level']}+`)"
-                )
-
-            if guild_id in storm_data["guilds"]:
-                if not storm_data["guilds"][guild_id].get("isle_channel_id") and not storm_data["guilds"][guild_id].get(
-                    "fort_channel_id"
-                ):
-                    del storm_data["guilds"][guild_id]
-
-            try:
-                await async_json_dump(storm_file, storm_data, indent=4)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Échec de sauvegarde storm_alerts.json : {e}")
+        except Exception as e:
+            logger.error(f"❌ [Configuration] Échec de sauvegarde storm_alerts.json : {e}")
 
         # 5. Radar (/joueurs/surveillance.json)
         radar_dir = self.servers_dir.parent / "joueurs"
         os.makedirs(radar_dir, exist_ok=True)
         radar_file = radar_dir / "surveillance.json"
 
-        async with get_file_lock(radar_file):
-            radar_data = {"players": {}, "alliances": {}, "guild_configs": {}}
-            if os.path.exists(radar_file):
-                try:
-                    loaded_data = await async_json_load(radar_file)
-                    if loaded_data:
-                        radar_data.update(loaded_data)
-                except Exception:
-                    pass
+        try:
+            async with json_transaction(
+                radar_file,
+                {"players": {}, "alliances": {}, "guild_configs": {}},
+                "setup_radar",
+                indent=4,
+                ensure_ascii=False,
+            ) as radar_data:
+                radar_data.setdefault("players", {})
+                radar_data.setdefault("alliances", {})
+                radar_data.setdefault("guild_configs", {})
 
-            radar_data.setdefault("players", {})
-            radar_data.setdefault("alliances", {})
-            radar_data.setdefault("guild_configs", {})
+                if guild_id not in radar_data["guild_configs"]:
+                    radar_data["guild_configs"][guild_id] = {}
 
-            if guild_id not in radar_data["guild_configs"]:
-                radar_data["guild_configs"][guild_id] = {}
+                radar_data["guild_configs"][guild_id]["serveur"] = self.gge_server
+                radar_data["guild_configs"][guild_id]["langue"] = self.lang
 
-            radar_data["guild_configs"][guild_id]["serveur"] = self.gge_server
-            radar_data["guild_configs"][guild_id]["langue"] = self.lang
+                if self.data["radar"]["disabled"]:
+                    radar_data["guild_configs"][guild_id].pop("channel_id", None)
+                    radar_data["guild_configs"][guild_id].pop("ping_role", None)
+                    recap.append(f"• **Radar:** *{lbl_disabled}*")
+                elif self.data["radar"]["channel_id"]:
+                    radar_data["guild_configs"][guild_id]["channel_id"] = self.data["radar"]["channel_id"]
+                    radar_data["guild_configs"][guild_id]["ping_role"] = self.format_ping(self.data["radar"]["ping_role"])
 
-            if self.data["radar"]["disabled"]:
-                radar_data["guild_configs"][guild_id].pop("channel_id", None)
-                radar_data["guild_configs"][guild_id].pop("ping_role", None)
-                recap.append(f"• **Radar:** *{lbl_disabled}*")
-            elif self.data["radar"]["channel_id"]:
-                radar_data["guild_configs"][guild_id]["channel_id"] = self.data["radar"]["channel_id"]
-                radar_data["guild_configs"][guild_id]["ping_role"] = self.format_ping(self.data["radar"]["ping_role"])
+                    c = self.guild.get_channel(self.data["radar"]["channel_id"])
+                    recap.append(f"• **Radar:** {c.mention if c else 'Set'}")
 
-                c = self.guild.get_channel(self.data["radar"]["channel_id"])
-                recap.append(f"• **Radar:** {c.mention if c else 'Set'}")
+                if not radar_data["guild_configs"][guild_id].get("channel_id"):
+                    del radar_data["guild_configs"][guild_id]
 
-            if not radar_data["guild_configs"][guild_id].get("channel_id"):
-                del radar_data["guild_configs"][guild_id]
-
-            try:
-                await async_json_dump(radar_file, radar_data, indent=4)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Échec de sauvegarde surveillance.json : {e}")
+        except Exception as e:
+            logger.error(f"❌ [Configuration] Échec de sauvegarde surveillance.json : {e}")
 
         # 6. Offers / Shop (offers_alerts.json)
         alerts_file = self.servers_dir / "offers_alerts.json"
-        async with get_file_lock(alerts_file):
-            alerts_data = {"guilds": {}}
-            if os.path.exists(alerts_file):
-                try:
-                    alerts_data = await async_json_load(alerts_file) or {"guilds": {}}
-                except Exception:
-                    pass
+        try:
+            async with json_transaction(
+                alerts_file, {"guilds": {}}, "setup_offers", indent=4, ensure_ascii=False
+            ) as alerts_data:
+                if "guilds" not in alerts_data:
+                    alerts_data["guilds"] = {}
+                if guild_id not in alerts_data["guilds"]:
+                    alerts_data["guilds"][guild_id] = {}
 
-            if "guilds" not in alerts_data:
-                alerts_data["guilds"] = {}
-            if guild_id not in alerts_data["guilds"]:
-                alerts_data["guilds"][guild_id] = {}
+                alerts_data["guilds"][guild_id]["gge_server"] = self.gge_server
+                alerts_data["guilds"][guild_id]["lang"] = self.lang
 
-            alerts_data["guilds"][guild_id]["gge_server"] = self.gge_server
-            alerts_data["guilds"][guild_id]["lang"] = self.lang
+                if self.data["shop"]["disabled"]:
+                    alerts_data["guilds"][guild_id].pop("channel_id", None)
+                    recap.append(f"• **Shop Offers:** *{lbl_disabled}*")
+                elif self.data["shop"]["channel_id"]:
+                    alerts_data["guilds"][guild_id]["channel_id"] = self.data["shop"]["channel_id"]
+                    alerts_data["guilds"][guild_id]["legendary"] = self.data["shop"]["profile"]
+                    alerts_data["guilds"][guild_id]["categories"] = self.data["shop"]["categories"]
+                    alerts_data["guilds"][guild_id]["ping_role"] = self.format_ping(self.data["shop"]["ping_role"])
 
-            if self.data["shop"]["disabled"]:
-                alerts_data["guilds"][guild_id].pop("channel_id", None)
-                recap.append(f"• **Shop Offers:** *{lbl_disabled}*")
-            elif self.data["shop"]["channel_id"]:
-                alerts_data["guilds"][guild_id]["channel_id"] = self.data["shop"]["channel_id"]
-                alerts_data["guilds"][guild_id]["legendary"] = self.data["shop"]["profile"]
-                alerts_data["guilds"][guild_id]["categories"] = self.data["shop"]["categories"]
-                alerts_data["guilds"][guild_id]["ping_role"] = self.format_ping(self.data["shop"]["ping_role"])
+                    c = self.guild.get_channel(self.data["shop"]["channel_id"])
+                    prof_label = "LL 950+" if self.data["shop"]["profile"] == 950 else "Normal (LL 0)"
+                    recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`)")
 
-                c = self.guild.get_channel(self.data["shop"]["channel_id"])
-                prof_label = "LL 950+" if self.data["shop"]["profile"] == 950 else "Normal (LL 0)"
-                recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`)")
+                    offers_cog = self.cog.bot.get_cog("OffersCog")
+                    # Only on a change: re-seeding the cache would swallow offers published since the last run.
+                    changed = self.data["shop"] != self.original.get("shop")
+                    if offers_cog and hasattr(offers_cog, "initialize_silent_cache") and c and changed:
+                        obs.spawn(offers_cog.initialize_silent_cache(guild_id, alerts_data["guilds"][guild_id]))
 
-                offers_cog = self.cog.bot.get_cog("OffersCog")
-                # Only on a change: re-seeding the cache would swallow offers published since the last run.
-                changed = self.data["shop"] != self.original.get("shop")
-                if offers_cog and hasattr(offers_cog, "initialize_silent_cache") and c and changed:
-                    asyncio.create_task(offers_cog.initialize_silent_cache(guild_id, alerts_data["guilds"][guild_id]))
+                if not alerts_data["guilds"][guild_id].get("channel_id"):
+                    del alerts_data["guilds"][guild_id]
 
-            if not alerts_data["guilds"][guild_id].get("channel_id"):
-                del alerts_data["guilds"][guild_id]
-
-            try:
-                await async_json_dump(alerts_file, alerts_data, indent=4)
-            except Exception as e:
-                logger.error(f"❌ [Configuration] Échec de sauvegarde offers_alerts.json : {e}")
+        except Exception as e:
+            logger.error(f"❌ [Configuration] Échec de sauvegarde offers_alerts.json : {e}")
 
         if not recap:
             recap.append(t(self.lang, "wizard_recap_none", defaut="*No channels were modified.*"))
@@ -1074,7 +1051,7 @@ class ConfigurationCog(commands.Cog):
                 self._emergency_scans.discard(srv)
                 await asyncio.to_thread(_remove_flag)
 
-        self.bot.loop.create_task(scan_urgence_background(serveur_upper))
+        obs.spawn(scan_urgence_background(serveur_upper))
         return True
 
     @app_commands.command(name="setup", description="Configure your language and your primary GGE server.")

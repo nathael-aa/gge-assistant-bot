@@ -9,19 +9,19 @@ import socket
 import sys
 import time
 import traceback
-import xml.etree.ElementTree as ET
 from collections.abc import Coroutine
 from datetime import datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
 import aiohttp
+import defusedxml.ElementTree as ET
 import discord
 from aiohttp import web
 from discord.ext import commands, tasks
 
 import observability as obs
-from cogs.iles_orageuses import load_storm_config, save_storm_config
+from cogs.iles_orageuses import storm_transaction
 from emojis import sync_and_load_emojis
 from utils import (
     BASE_DATA_PATH,
@@ -38,19 +38,18 @@ from utils import (
     charger_langues,
     clear_config_cache,
     diff_server_catalog,
+    dungeons_transaction,
     get_api_headers,
     get_file_lock,
     get_server_config,
+    json_transaction,
     load_blocks_async,
     load_configuration_async,
     load_dungeons_async,
     load_json_async,
     load_maintenance,
-    load_surveillance_async,
     save_configuration_async,
-    save_dungeons_async,
-    save_json_async,
-    save_surveillance_async,
+    surveillance_transaction,
     t,
     warn_if_late,
     write_text_atomic,
@@ -135,44 +134,37 @@ class _RequestContextManager(Coroutine):
 # =======================================
 # INITIALISATION DU BOT, OBS ET DES LOGS
 # =======================================
-os.makedirs("/app/logs/general", exist_ok=True)
-os.makedirs("/app/data", exist_ok=True)
-
 logger = logging.getLogger("GGE_Bot")
 logger.setLevel(logging.INFO)
 
-formatter = logging.Formatter("%(asctime)s | [%(levelname)s] | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-
-file_handler = TimedRotatingFileHandler(
-    "/app/logs/general/discord_bot.log", when="midnight", interval=1, backupCount=31, encoding="utf-8-sig"
-)
+obs.setup(logger, bot_version=BOT_VERSION)
 
 
 def custom_log_namer(default_name):
     return default_name.replace(".log.", "_") + ".log"
 
 
-file_handler.namer = custom_log_namer
-file_handler.setFormatter(formatter)
-logger.addHandler(file_handler)
+def _setup_logging() -> None:
+    """File and console log handlers. Called from __main__ only: importing this module must not touch the disk."""
+    os.makedirs("/app/logs/general", exist_ok=True)
+    os.makedirs("/app/data", exist_ok=True)
 
-console_handler = logging.StreamHandler()
-console_handler.setFormatter(formatter)
-logger.addHandler(console_handler)
+    formatter = logging.Formatter("%(asctime)s | [%(levelname)s] | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 
-# discord.py's own loggers (view errors, gateway RESUMED, rate limits) already print on the console through the
-# root handler; this only adds the log file, so those lines stop being missing from discord_bot.log.
-logging.getLogger("discord").addHandler(file_handler)
+    file_handler = TimedRotatingFileHandler(
+        "/app/logs/general/discord_bot.log", when="midnight", interval=1, backupCount=31, encoding="utf-8-sig"
+    )
+    file_handler.namer = custom_log_namer
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
 
-obs.setup(logger, bot_version=BOT_VERSION)
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
 
-# =======================================
-# DEMMARAGE ESTETHIQUE EN LOG
-# =======================================
-print(
-    "\n" + "█" * 60 + "\n" + "█" + " " * 18 + "NOUVEAU DÉMARRAGE DU BOT" + " " * 16 + "█\n" + "█" * 60 + "\n",
-    flush=True,
-)
+    # discord.py's own loggers (view errors, gateway RESUMED, rate limits) already print on the console through the
+    # root handler; this only adds the log file, so those lines stop being missing from discord_bot.log.
+    logging.getLogger("discord").addHandler(file_handler)
 
 
 # =======================================
@@ -374,6 +366,11 @@ class GGEAssistantBot(commands.Bot):
         # INITIALISATION DES TASKS
         # =======================================
         await asyncio.sleep(5)
+        # The emergency scan runs inside this process and removes its flag in a finally: one found now is orphaned.
+        stale_flag = BASE_DATA_PATH / "scan.flag"
+        if await asyncio.to_thread(stale_flag.exists):
+            await asyncio.to_thread(stale_flag.unlink, missing_ok=True)
+            logger.warning("⚠️ [Bot] scan.flag orphelin supprimé au démarrage (arrêt pendant un scan).")
         if not self.flag_watcher_task.is_running():
             self.flag_watcher_task.start()
             logger.info("🛰️ [Tasks] flag_watcher_task initialisée dans le setup_hook.")
@@ -466,7 +463,7 @@ class GGEAssistantBot(commands.Bot):
                 )
             try:
                 webhook = discord.Webhook.from_url(webhook_start, session=self.session.session)
-                self.loop.create_task(webhook.send(embed=embed, username="GGE Console 🟢"))
+                obs.spawn(webhook.send(embed=embed, username="GGE Console 🟢"))
             except Exception as e:
                 logger.error(f"❌ [Bot] Impossible d'envoyer le webhook de démarrage : {e}")
 
@@ -568,7 +565,7 @@ class GGEAssistantBot(commands.Bot):
                 logger.warning(f"🔇 [Bot] Message de bienvenue bloqué par les paramètres du serveur '{guild.name}'.")
             except Exception as e:
                 logger.error(f"❌ [Bot] Erreur inattendue du message de bienvenue sur {guild.name} : {e}")
-                self.loop.create_task(
+                obs.spawn(
                     self._send_background_error(
                         "🐛 Crash Inattendu (Bienvenue)",
                         f"Crash lors du message de bienvenue sur **{guild.name}**.\nErreur : `{e}`",
@@ -645,33 +642,32 @@ class GGEAssistantBot(commands.Bot):
 
         # 3. Purge Radar (surveillance.json)
         try:
-            surv_data = await load_surveillance_async()
             radar_modified = False
-
-            if guild_id_str in surv_data.get("guild_configs", {}):
-                del surv_data["guild_configs"][guild_id_str]
-                radar_modified = True
-
-            for p_id in list(surv_data.get("players", {}).keys()):
-                if guild_id_str in surv_data["players"][p_id].get("guild_abonnes", {}):
-                    del surv_data["players"][p_id]["guild_abonnes"][guild_id_str]
+            # Under the lock: a radar change made by a command during this purge is not overwritten.
+            async with surveillance_transaction() as surv_data:
+                if guild_id_str in surv_data.get("guild_configs", {}):
+                    del surv_data["guild_configs"][guild_id_str]
                     radar_modified = True
-                    if not surv_data["players"][p_id].get("abonnes", {}) and not surv_data["players"][p_id].get(
-                        "guild_abonnes", {}
-                    ):
-                        del surv_data["players"][p_id]
 
-            for a_id in list(surv_data.get("alliances", {}).keys()):
-                if guild_id_str in surv_data["alliances"][a_id].get("guild_abonnes", {}):
-                    del surv_data["alliances"][a_id]["guild_abonnes"][guild_id_str]
-                    radar_modified = True
-                    if not surv_data["alliances"][a_id].get("abonnes", {}) and not surv_data["alliances"][a_id].get(
-                        "guild_abonnes", {}
-                    ):
-                        del surv_data["alliances"][a_id]
+                for p_id in list(surv_data.get("players", {}).keys()):
+                    if guild_id_str in surv_data["players"][p_id].get("guild_abonnes", {}):
+                        del surv_data["players"][p_id]["guild_abonnes"][guild_id_str]
+                        radar_modified = True
+                        if not surv_data["players"][p_id].get("abonnes", {}) and not surv_data["players"][p_id].get(
+                            "guild_abonnes", {}
+                        ):
+                            del surv_data["players"][p_id]
+
+                for a_id in list(surv_data.get("alliances", {}).keys()):
+                    if guild_id_str in surv_data["alliances"][a_id].get("guild_abonnes", {}):
+                        del surv_data["alliances"][a_id]["guild_abonnes"][guild_id_str]
+                        radar_modified = True
+                        if not surv_data["alliances"][a_id].get("abonnes", {}) and not surv_data["alliances"][
+                            a_id
+                        ].get("guild_abonnes", {}):
+                            del surv_data["alliances"][a_id]
 
             if radar_modified:
-                await save_surveillance_async(surv_data)
                 purged_modules.append("Radar")
         except Exception as e:
             logger.error(f"❌ [Purge] Erreur nettoyage Radar pour {guild_id_str} : {e}")
@@ -800,6 +796,9 @@ class GGEAssistantBot(commands.Bot):
             return web.Response(text="ok")
         return web.Response(status=503, text="not ready")
 
+    # Verified v1 signatures already processed, kept for the 300 s replay window.
+    _seen_vote_sigs: dict[str, float] = {}
+
     async def vote_handler(self, request):
         secret = os.getenv("TOPGG_WEBHOOK_SECRET")
 
@@ -859,7 +858,9 @@ class GGEAssistantBot(commands.Bot):
             event_type = payload.get("type")
 
         if not user_id:
-            logger.error(f"❌ [Webhook] Impossible de lire l'ID dans le payload : {payload}")
+            # Field names only: the values are the voter's data.
+            fields = sorted(payload) if isinstance(payload, dict) else type(payload).__name__
+            logger.error(f"❌ [Webhook] Impossible de lire l'ID dans le payload (champs : {fields}).")
             obs.record_vote(
                 accepted=False,
                 reject_reason="missing_user_id",
@@ -872,10 +873,20 @@ class GGEAssistantBot(commands.Bot):
 
         VOTES_FILE = JOUEURS_DIR / "votes.json"
         try:
-            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes", strict=True)
+            # Readability check before any notification: unreadable gets 503, so top.gg retries the vote.
+            await load_json_async(VOTES_FILE, {}, "load_votes", strict=True)
         except Exception:
-            # Unreadable: 503 so top.gg retries, before any notification, instead of saving a list built from nothing.
             return web.Response(status=503, text="Votes unavailable")
+
+        # A signed request is processed once: a replay inside the timestamp window grants no second shield.
+        # Marked after the readability check only, so a 503 (which top.gg retries) does not block the retry.
+        seen_at = time.monotonic()
+        self._seen_vote_sigs = {sig: t for sig, t in self._seen_vote_sigs.items() if seen_at - t <= 300}
+        if parts["v1"] in self._seen_vote_sigs:
+            logger.warning("❌ [Webhook] Signature v1 déjà traitée (rejeu).")
+            obs.record_vote(accepted=False, reject_reason="replayed_signature_v1", signature_version="v1")
+            return web.Response(status=401, text="Signature déjà utilisée")
+        self._seen_vote_sigs[parts["v1"]] = seen_at
 
         obs.record_vote(
             user_id=int(user_id) if str(user_id).isdigit() else 0,
@@ -900,15 +911,14 @@ class GGEAssistantBot(commands.Bot):
                 try:
                     # discord.Webhook reads and releases the response itself (a bare session.post leaked it).
                     webhook = discord.Webhook.from_url(webhook_votes, session=self.session.session)
-                    self.loop.create_task(webhook.send(embed=embed, username="GGE Top.gg 🏆"))
+                    obs.spawn(webhook.send(embed=embed, username="GGE Top.gg 🏆"))
                 except Exception as e:
                     logger.warning(f"⚠️ [Webhook] Impossible d'envoyer la notification de vote admin : {e}")
 
         now = datetime.now()
-        votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
-
         try:
-            await save_json_async(VOTES_FILE, votes_data)
+            async with json_transaction(VOTES_FILE, {}, "load_votes") as votes_data:
+                votes_data[str(user_id)] = (now + timedelta(days=7)).isoformat()
         except Exception as e:
             logger.error(f"❌ [Webhook] Erreur lors de la sauvegarde : {e}")
             obs.record_error(source="webhook", scope="topgg_save", exception=e, cog="core")
@@ -916,8 +926,6 @@ class GGEAssistantBot(commands.Bot):
         try:
             user = self.get_user(int(user_id)) or await self.fetch_user(int(user_id))
             if user:
-                from utils import cache_mngr
-
                 langue = "en"
 
                 user_data = None
@@ -984,23 +992,20 @@ class GGEAssistantBot(commands.Bot):
                 obs.record_error(source="task", scope="sync_topgg_fetch", exception=e, cog="core")
                 return
 
-            votes_data = await load_json_async(VOTES_FILE, {}, "load_votes", strict=True)
-
             # Top.gg lists its last 1000 voters with no vote date: only add voters the webhook missed.
             # Expired entries are kept, otherwise an old vote would be renewed into a new 7-day shield.
             now = datetime.now()
-            missed_voters = [uid for uid in recent_voters_ids if uid not in votes_data]
-            for uid in missed_voters:
-                votes_data[uid] = (now + timedelta(days=7)).isoformat()
-
-            if missed_voters:
-                try:
-                    await save_json_async(VOTES_FILE, votes_data)
+            try:
+                async with json_transaction(VOTES_FILE, {}, "load_votes") as votes_data:
+                    missed_voters = [uid for uid in recent_voters_ids if uid not in votes_data]
+                    for uid in missed_voters:
+                        votes_data[uid] = (now + timedelta(days=7)).isoformat()
+                if missed_voters:
                     logger.info(
                         f"✅ [Top.gg] {len(missed_voters)} vote(s) manqué(s) par le webhook ajouté(s) (bouclier 7j)."
                     )
-                except Exception as e:
-                    logger.error(f"❌ [Top.gg] Impossible de sauvegarder votes.json : {e}")
+            except Exception as e:
+                logger.error(f"❌ [Top.gg] Impossible de mettre à jour votes.json : {e}")
         except Exception as e:
             logger.error(f"❌ [Top.gg] Erreur globale sync_topgg_votes_task : {e}")
             obs.record_error(source="task", scope="sync_topgg_votes_task", exception=e, cog="core")
@@ -1087,17 +1092,16 @@ class GGEAssistantBot(commands.Bot):
                         # ==========================================
                         if name in to_clean["storm"]:
                             try:
-                                # Load, remove, save with no Discord await in between so commands can't be overwritten.
-                                storm_data = await load_storm_config()
-                                guilds_to_remove = [
-                                    (gid, config)
-                                    for gid, config in storm_data.get("guilds", {}).items()
-                                    if config.get("gge_server") == name
-                                ]
-                                if guilds_to_remove:
+                                # Read, remove and write under the lock, so a /storm setup in between is not overwritten.
+                                async with storm_transaction() as storm_data:
+                                    guilds_to_remove = [
+                                        (gid, config)
+                                        for gid, config in storm_data.get("guilds", {}).items()
+                                        if config.get("gge_server") == name
+                                    ]
                                     for gid, _ in guilds_to_remove:
                                         del storm_data["guilds"][gid]
-                                    await save_storm_config(storm_data)
+                                if guilds_to_remove:
                                     logger.info(
                                         f"🧹 [XML Sync] Nettoyage : {len(guilds_to_remove)} serveurs Discord désabonnés du radar tempête pour {name}."
                                     )
@@ -1128,7 +1132,7 @@ class GGEAssistantBot(commands.Bot):
                                                 channel = self.get_channel(channel_id) or await self.fetch_channel(
                                                     channel_id
                                                 )
-                                                self.loop.create_task(channel.send(embed=embed))
+                                                obs.spawn(channel.send(embed=embed))
                                             except Exception:
                                                 pass
                             except Exception as e:
@@ -1139,17 +1143,16 @@ class GGEAssistantBot(commands.Bot):
                         # ==========================================
                         if name in to_clean["fortress"]:
                             try:
-                                # Load, remove, save with no Discord await in between so commands can't be overwritten.
-                                fort_data = await load_dungeons_async()
-                                users_to_remove = [
-                                    uid
-                                    for uid, config in fort_data.get("sessions", {}).items()
-                                    if (config.get("serveur") or config.get("gge_server")) == name
-                                ]
-                                if users_to_remove:
+                                # Read, remove and write under the lock, so a /fortress scan in between is not overwritten.
+                                async with dungeons_transaction() as fort_data:
+                                    users_to_remove = [
+                                        uid
+                                        for uid, config in fort_data.get("sessions", {}).items()
+                                        if (config.get("serveur") or config.get("gge_server")) == name
+                                    ]
                                     for uid in users_to_remove:
                                         del fort_data["sessions"][uid]
-                                    await save_dungeons_async(fort_data)
+                                if users_to_remove:
                                     logger.info(
                                         f"🧹 [XML Sync] Nettoyage : {len(users_to_remove)} sessions forteresses arrêtées pour {name}."
                                     )
@@ -1181,7 +1184,7 @@ class GGEAssistantBot(commands.Bot):
                                                 embed = discord.Embed(
                                                     title=titre, description=desc, color=discord.Color.red()
                                                 )
-                                                self.loop.create_task(user.send(embed=embed))
+                                                obs.spawn(user.send(embed=embed))
                                         except Exception:
                                             pass
                             except Exception as e:
@@ -1283,25 +1286,9 @@ class GGEAssistantBot(commands.Bot):
             logger.error(f"❌ [Bot] Erreur Webhook Système : {e}")
             obs.record_error(source="background", scope="send_system_alert", exception=e, cog="core")
 
-    async def _send_background_error(self, titre: str, description: str):
+    async def _send_background_error(self, titre: str, description: str, dedupe_key: str = ""):
         """Alerte système indépendante (Crash Global, Erreur de tâche de fond, Permissions)."""
-        webhook_url = os.getenv("WEBHOOK_SYSTEM")
-        if not webhook_url or webhook_url.startswith("https://discord.com/api/webhooks/TON/"):
-            return
-
-        embed = discord.Embed(title=titre, description=description, color=0x8B0000)
-        embed.set_footer(text="GGE Assistant - Rapport de Crash Automatique")
-
-        try:
-            if not hasattr(self, "session") or self.session.closed:
-                async with aiohttp.ClientSession() as session:
-                    webhook = discord.Webhook.from_url(webhook_url, session=session)
-                    await webhook.send(embed=embed, username="GGE Crash Report 🐛")
-            else:
-                webhook = discord.Webhook.from_url(webhook_url, session=self.session.session)
-                await webhook.send(embed=embed, username="GGE Crash Report 🐛")
-        except Exception as e:
-            logger.error(f"❌ [Bot] Erreur critique du Webhook de Crash Background : {e}")
+        await obs.send_crash_alert(titre, description, dedupe_key=dedupe_key)
 
     async def on_app_command_completion(self, interaction: discord.Interaction, command):
         """Close the command_logs row opened by global_interaction_check"""
@@ -1325,10 +1312,11 @@ class GGEAssistantBot(commands.Bot):
 
         tb_str_short = tb_str[-2000:] if len(tb_str) > 2000 else tb_str
 
-        self.loop.create_task(
+        obs.spawn(
             self._send_background_error(
                 f"💥 Crash Événement : `{event_method}`",
                 f"Une erreur inattendue a fait planter un événement du bot.\n\n**Traceback :**\n```py\n{tb_str_short}\n```",
+                dedupe_key=f"on_error|{event_method}|{obs.fingerprint_exception(exc_value) if exc_value else ''}",
             )
         )
 
@@ -1356,10 +1344,11 @@ class GGEAssistantBot(commands.Bot):
             guild_id=getattr(ctx.guild, "id", 0) or 0 if ctx.guild else 0,
         )
 
-        self.loop.create_task(
+        obs.spawn(
             self._send_background_error(
                 f"💥 Crash Commande Admin : `!{ctx.command}`",
                 f"**Exécuté par :** {ctx.author.mention}\n\n**Traceback :**\n```py\n{tb_str_short}\n```",
+                dedupe_key=f"on_command_error|{ctx.command}|{obs.fingerprint_exception(error)}",
             )
         )
 
@@ -1420,12 +1409,13 @@ class GGEAssistantBot(commands.Bot):
         )
         obs.complete_command(interaction, status="error", error=error)
 
-        self.loop.create_task(
+        obs.spawn(
             self._send_background_error(
                 f"💥 Crash Commande : `/{cmd_name}`",
                 f"**Exécuté par :** {interaction.user.mention} (`{interaction.user.id}`)\n"
                 f"**Serveur :** {serveur}\n\n"
                 f"**Traceback :**\n```py\n{tb_str_short}\n```",
+                dedupe_key=f"on_tree_error|{cmd_name}|{obs.fingerprint_exception(error)}",
             )
         )
 
@@ -1531,8 +1521,6 @@ class GGEAssistantBot(commands.Bot):
         # ====================================================
         # 4. ANTI-SPAM ET AUTRES CONTRÔLES...
         # ====================================================
-        import time
-
         if not hasattr(self, "_spam_cache"):
             self._spam_cache = {}
 
@@ -1568,11 +1556,12 @@ class GGEAssistantBot(commands.Bot):
                         if opt.get("type") in (1, 2):
                             extract_options(opt.get("options", []))
                         elif "value" in opt:
-                            params.append(f"{opt.get('name')}: {opt.get('value')}")
+                            # Option names only: values are free text (reasons, player names) and stay out of the log file.
+                            params.append(str(opt.get("name")))
 
                 extract_options(interaction.data.get("options", []))
                 options_txt = f" | ⚙️ [{', '.join(params)}]" if params else ""
-                logger.info(f"📝 [COMMANDE] {interaction.user.name} a lancé `/{cmd_name}` sur [{lieu}]{options_txt}")
+                logger.info(f"📝 [COMMANDE] {interaction.user.id} a lancé `/{cmd_name}` sur [{lieu}]{options_txt}")
         except Exception:
             pass
 
@@ -1700,6 +1689,8 @@ class GGEAssistantBot(commands.Bot):
     async def close(self):
         # Removed first: an intended shutdown is clean even if the cleanup below fails.
         await asyncio.to_thread(RUNNING_FLAG.unlink, missing_ok=True)
+        # Alerts still being sent go out before the HTTP session they use is closed.
+        await obs.drain_background()
 
         if hasattr(self, "flag_watcher_task"):
             self.flag_watcher_task.cancel()
@@ -1724,8 +1715,13 @@ class GGEAssistantBot(commands.Bot):
         await super().close()
 
 
-bot = GGEAssistantBot()
-
-
 if __name__ == "__main__":
-    bot.run(TOKEN)
+    _setup_logging()
+    # =======================================
+    # DÉMARRAGE ESTHÉTIQUE EN LOG
+    # =======================================
+    print(
+        "\n" + "█" * 60 + "\n" + "█" + " " * 18 + "NOUVEAU DÉMARRAGE DU BOT" + " " * 16 + "█\n" + "█" * 60 + "\n",
+        flush=True,
+    )
+    GGEAssistantBot().run(TOKEN)

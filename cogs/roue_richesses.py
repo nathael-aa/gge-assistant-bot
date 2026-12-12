@@ -17,6 +17,7 @@ from utils import (
     add_ggetracker_button,
     build_ggetracker_url,
     get_api_headers,
+    get_month_name,
     get_server_config,
     joueur_autocomplete,
     prompt_vote_if_lucky,
@@ -25,10 +26,6 @@ from utils import (
 )
 
 logger = logging.getLogger("GGE_Bot")
-
-
-def get_month_name(month_num_str, langue="fr"):
-    return t(langue, f"month_{month_num_str}", defaut=month_num_str)
 
 
 class RoueRichessesCog(commands.Cog):

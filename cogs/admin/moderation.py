@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from datetime import datetime
@@ -12,9 +13,9 @@ from utils import (
     JOUEURS_DIR,
     async_json_dump,
     async_json_load,
+    blocks_transaction,
     get_file_lock,
-    load_blocks_async,
-    save_blocks_async,
+    json_transaction,
     t,
 )
 
@@ -51,20 +52,10 @@ class AdminModeration(commands.Cog):
             return await ctx.send(msg)
 
         try:
-            data = await load_blocks_async(strict=True)
+            async with blocks_transaction() as data:
+                data.setdefault("global_commands", {})[cmd_clean] = reason
         except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
-            return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
-
-        if "global_commands" not in data:
-            data["global_commands"] = {}
-
-        data["global_commands"][cmd_clean] = reason
-
-        try:
-            await save_blocks_async(data)
-        except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur sauvegarde save_blocks_async : {e}")
+            logger.error(f"❌ [AdminModeration] Erreur écriture blocks.json (ban_cmd) : {e}")
             return await ctx.send("❌ Erreur lors de l'enregistrement du blocage.")
 
         msg = t(
@@ -80,22 +71,16 @@ class AdminModeration(commands.Cog):
     async def unban_cmd(self, ctx, command: str):
         """[CACHÉE] !unban_cmd [command] : Débloque une commande globalement."""
 
-        try:
-            data = await load_blocks_async(strict=True)
-        except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
-            return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
-
         cmd_clean = command.replace("/", "").strip()
 
-        if cmd_clean in data.get("global_commands", {}):
-            del data["global_commands"][cmd_clean]
-            try:
-                await save_blocks_async(data)
-            except Exception as e:
-                logger.error(f"❌ [AdminModeration] Erreur sauvegarde save_blocks_async : {e}")
-                return await ctx.send("❌ Erreur lors de l'enregistrement du déblocage.")
+        try:
+            async with blocks_transaction() as data:
+                removed = data.get("global_commands", {}).pop(cmd_clean, None) is not None
+        except Exception as e:
+            logger.error(f"❌ [AdminModeration] Erreur écriture blocks.json (unban_cmd) : {e}")
+            return await ctx.send("❌ Erreur lors de l'enregistrement du déblocage.")
 
+        if removed:
             msg = t(
                 self.admin_lang,
                 "admin_unban_cmd_success",
@@ -209,12 +194,6 @@ class AdminModeration(commands.Cog):
     async def ban_user(self, ctx, user: discord.User, command: str, *, reason: str = "⚠️ Abuse."):
         """[CACHÉE] !ban_user [user] [command] [reason] : Restreint un utilisateur."""
 
-        try:
-            data = await load_blocks_async(strict=True)
-        except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
-            return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
-
         uid = str(user.id)
 
         # Formatage majuscule tolérant
@@ -222,17 +201,11 @@ class AdminModeration(commands.Cog):
         if cmd_clean.upper() == "ALL":
             cmd_clean = "ALL"
 
-        if "blocked_users" not in data:
-            data["blocked_users"] = {}
-        if uid not in data["blocked_users"]:
-            data["blocked_users"][uid] = {}
-
-        data["blocked_users"][uid][cmd_clean] = reason
-
         try:
-            await save_blocks_async(data)
+            async with blocks_transaction() as data:
+                data.setdefault("blocked_users", {}).setdefault(uid, {})[cmd_clean] = reason
         except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur sauvegarde save_blocks_async : {e}")
+            logger.error(f"❌ [AdminModeration] Erreur écriture blocks.json (ban_user) : {e}")
             return await ctx.send("❌ Erreur lors de l'enregistrement du bannissement de l'utilisateur.")
 
         # 🔥 Lancement du "Droit à l'oubli" si bannissement total
@@ -260,26 +233,22 @@ class AdminModeration(commands.Cog):
     async def unban_user(self, ctx, user: discord.User, command: str):
         """[CACHÉE] !unban_user [user] [command] : Lève la restriction d'un utilisateur."""
 
-        try:
-            data = await load_blocks_async(strict=True)
-        except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur lecture load_blocks_async : {e}")
-            return await ctx.send("❌ Erreur de lecture des configurations de blocage.")
-
         uid = str(user.id)
         cmd_clean = command.replace("/", "").strip()
 
-        if uid in data.get("blocked_users", {}) and cmd_clean in data["blocked_users"][uid]:
-            del data["blocked_users"][uid][cmd_clean]
-            if not data["blocked_users"][uid]:
-                del data["blocked_users"][uid]
+        try:
+            async with blocks_transaction() as data:
+                blocked = data.get("blocked_users", {})
+                removed = cmd_clean in blocked.get(uid, {})
+                if removed:
+                    del blocked[uid][cmd_clean]
+                    if not blocked[uid]:
+                        del blocked[uid]
+        except Exception as e:
+            logger.error(f"❌ [AdminModeration] Erreur écriture blocks.json (unban_user) : {e}")
+            return await ctx.send("❌ Erreur lors de l'enregistrement du déblocage de l'utilisateur.")
 
-            try:
-                await save_blocks_async(data)
-            except Exception as e:
-                logger.error(f"❌ [AdminModeration] Erreur sauvegarde save_blocks_async : {e}")
-                return await ctx.send("❌ Erreur lors de l'enregistrement du déblocage de l'utilisateur.")
-
+        if removed:
             if cmd_clean == "ALL":
                 # The ban purged the profile: the registry sync no longer lists this account, so drop its row
                 obs.upsert_user(user.id, deleted=1)
@@ -308,25 +277,19 @@ class AdminModeration(commands.Cog):
         """[CACHÉE] Ajoute un pseudo ou ID à surveiller."""
 
         vigi_file = ADMINS_DIR / "vigilance.json"
-        cibles = []
-        if vigi_file.exists():
-            try:
-                cibles = await async_json_load(vigi_file)
-                if isinstance(cibles, dict):
-                    cibles = cibles.get("cibles", [])
-            except Exception as e:
-                logger.error(f"❌ [AdminModeration] Erreur lecture vigilance.json : {e}")
-                cibles = []
-
         cible_clean = cible.lower().strip()
-        if cible_clean not in cibles:
-            cibles.append(cible_clean)
-            try:
-                await async_json_dump(vigi_file, cibles, indent=2, ensure_ascii=True)
-            except Exception as e:
-                logger.error(f"❌ [AdminModeration] Erreur écriture vigilance.json : {e}")
-                return await ctx.send("❌ Erreur lors de la sauvegarde de la cible de vigilance.")
+        # Strict read under the lock: an unreadable list is never rewritten from an empty one.
+        try:
+            async with json_transaction(vigi_file, [], "load_vigilance", indent=2) as data:
+                cibles = data.setdefault("cibles", []) if isinstance(data, dict) else data
+                added = cible_clean not in cibles
+                if added:
+                    cibles.append(cible_clean)
+        except Exception as e:
+            logger.error(f"❌ [AdminModeration] Erreur écriture vigilance.json : {e}")
+            return await ctx.send("❌ Erreur lors de la sauvegarde de la cible de vigilance.")
 
+        if added:
             await ctx.send(
                 f"🕵️ **Surveillance activée.** Si quelqu'un utilise le bot avec `{cible}`, tu seras alerté en secret."
             )
@@ -341,21 +304,18 @@ class AdminModeration(commands.Cog):
         if not vigi_file.exists():
             return await ctx.send("❌ Aucun fichier de vigilance.")
 
-        try:
-            cibles = await async_json_load(vigi_file)
-        except Exception as e:
-            logger.error(f"❌ [AdminModeration] Erreur lecture vigilance.json : {e}")
-            return await ctx.send("❌ Erreur de lecture du fichier de vigilance.")
-
         cible_clean = cible.lower().strip()
-        if cible_clean in cibles:
-            cibles.remove(cible_clean)
-            try:
-                await async_json_dump(vigi_file, cibles, indent=2, ensure_ascii=True)
-            except Exception as e:
-                logger.error(f"❌ [AdminModeration] Erreur écriture vigilance.json : {e}")
-                return await ctx.send("❌ Erreur lors de la sauvegarde de la liste de vigilance.")
+        try:
+            async with json_transaction(vigi_file, [], "load_vigilance", indent=2) as data:
+                cibles = data.setdefault("cibles", []) if isinstance(data, dict) else data
+                removed = cible_clean in cibles
+                if removed:
+                    cibles.remove(cible_clean)
+        except Exception as e:
+            logger.error(f"❌ [AdminModeration] Erreur écriture vigilance.json : {e}")
+            return await ctx.send("❌ Erreur lors de la sauvegarde de la liste de vigilance.")
 
+        if removed:
             await ctx.send(f"🗑️ `{cible}` a été retiré de la liste de vigilance.")
         else:
             await ctx.send(f"❌ `{cible}` n'était pas surveillé.")
@@ -384,6 +344,9 @@ class AdminModeration(commands.Cog):
         )
         await ctx.send(embed=embed)
 
+    # Cibles de vigilance (mtime_ns, liste) : relues seulement quand vigilance.json change, pas à chaque slash command.
+    _vigi_cache: tuple[int, list] | None = None
+
     # --- LE MOTEUR D'INTERCEPTION INVISIBLE ---
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):
@@ -403,7 +366,10 @@ class AdminModeration(commands.Cog):
             return
 
         try:
-            cibles = await async_json_load(vigi_file)
+            mtime_ns = (await asyncio.to_thread(vigi_file.stat)).st_mtime_ns
+            if self._vigi_cache is None or self._vigi_cache[0] != mtime_ns:
+                self._vigi_cache = (mtime_ns, await async_json_load(vigi_file))
+            cibles = self._vigi_cache[1]
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur de lecture de vigilance.json dans listener : {e}")
             obs.record_error(source="background", scope="vigilance_load", exception=e, cog="admin")
@@ -436,11 +402,10 @@ class AdminModeration(commands.Cog):
 
         if match_trouve:
             # On lance l'alerte en arrière-plan
-            self.bot.loop.create_task(self._send_vigilance_alert(interaction, match_trouve, webhook_url))
+            obs.spawn(self._send_vigilance_alert(interaction, match_trouve, webhook_url))
 
     async def _send_vigilance_alert(self, interaction: discord.Interaction, match_trouve: str, webhook_url: str):
         """Envoie l'alerte au Webhook configuré."""
-        import aiohttp
 
         cmd_name = interaction.data.get("name", "inconnue")
         timestamp_discord = int(datetime.now().timestamp())
@@ -472,9 +437,9 @@ class AdminModeration(commands.Cog):
         embed.add_field(name="💻 Commande", value=f"`/{cmd_name} {opts_str}`", inline=False)
 
         try:
-            async with aiohttp.ClientSession() as session:
-                webhook = discord.Webhook.from_url(webhook_url, session=session)
-                await webhook.send(embed=embed, username="GGE Videur 🕵️", avatar_url=self.bot.user.display_avatar.url)
+            # Shared bot session: a new ClientSession per alert was never reused nor pooled.
+            webhook = discord.Webhook.from_url(webhook_url, session=self.bot.session.session)
+            await webhook.send(embed=embed, username="GGE Videur 🕵️", avatar_url=self.bot.user.display_avatar.url)
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur d'envoi Webhook Vigilance : {e}")
             obs.record_error(source="event", scope="vigilance_webhook", exception=e, cog="admin")

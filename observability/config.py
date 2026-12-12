@@ -5,7 +5,7 @@ ClickHouse settings
 import logging
 import os
 import socket
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 _log = logging.getLogger("GGE_Bot")
 
@@ -61,7 +61,6 @@ class ClickHouseSettings:
 
     instance: str = ""
     bot_version: str = ""
-    tables: frozenset = field(default_factory=frozenset)
 
     @classmethod
     def from_env(cls) -> "ClickHouseSettings":

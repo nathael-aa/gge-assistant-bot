@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import urllib.parse
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -545,6 +546,17 @@ async def prompt_vote_if_lucky(interaction: discord.Interaction, probability_per
 # ========================================
 
 
+def fmt_net_err(exc: Exception) -> str:
+    msg = str(exc).strip()
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return f"TimeoutError ({msg})" if msg else "TimeoutError (délai dépassé)"
+    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
+
+
+def get_month_name(month_num_str, langue="fr"):
+    return t(langue, f"month_{month_num_str}", defaut=month_num_str)
+
+
 def _get_api_timestamp(*sources):
     dates_trouvees = []
 
@@ -683,8 +695,8 @@ async def get_cached_data(serveur="E4K_FR1"):
             return {}, None
 
     if time.time() - entry["last_refresh"] > 300:
-        # One reload at a time: a scan is ~234 MB in memory (mem_limit 512m), so concurrent callers must wait
-        # for the first reload instead of each parsing their own copy.
+        # One reload at a time: a scan is ~234 MB on disk and several times that once parsed (container mem_limit 1g,
+        # docker-compose.yaml), so concurrent callers must wait for the first reload instead of each parsing a copy.
         async with _cache_reload_lock:
             if time.time() - entry["last_refresh"] > 300:
                 entry["players_data"] = {}  # drop the previous copy before parsing the new one
@@ -1402,27 +1414,53 @@ async def async_json_dump(path, data, indent=4, ensure_ascii=False):
 # ==========================================
 
 
+async def _read_json_unlocked(path, default, scope, strict):
+    """Read a JSON file; the caller holds its lock. A missing file gives `default`."""
+    if os.path.exists(path):
+        try:
+            return await async_json_load(path)
+        except Exception as e:
+            logger.error(f"❌ [JSON] Erreur lecture {Path(path).name} : {e}")
+            obs.record_error(source="utils", scope=scope, exception=e, cog="utils")
+            if strict:
+                raise
+    return default
+
+
 async def load_json_async(path, default, scope="load_json", strict=False):
     """Read a JSON state file under its lock; return `default` if it is missing or unreadable.
 
-    `strict` re-raises a read error instead: use it when the caller rewrites the file, so a transient
-    read failure never turns into `default` being saved over the real data.
+    `strict` re-raises a read error instead. Use it when the caller rewrites the file, or the
+    rewrite would replace the real data with `default`. Edits that rewrite the file belong in
+    `json_transaction`, which holds the lock across the read and the write.
     """
     async with get_file_lock(path):
-        if os.path.exists(path):
-            try:
-                return await async_json_load(path)
-            except Exception as e:
-                logger.error(f"❌ [JSON] Erreur lecture {Path(path).name} : {e}")
-                obs.record_error(source="utils", scope=scope, exception=e, cog="utils")
-                if strict:
-                    raise
-    return default
+        return await _read_json_unlocked(path, default, scope, strict)
 
 
 async def save_json_async(path, data, indent=4, ensure_ascii=True):
     async with get_file_lock(path):
         await async_json_dump(path, data, indent=indent, ensure_ascii=ensure_ascii)
+
+
+@asynccontextmanager
+async def json_transaction(path, default, scope, indent=4, ensure_ascii=True):
+    """Edit a JSON state file as one read-modify-write under its lock.
+
+    Yields the parsed file, or `default` if it does not exist, for in-place edits. The lock is held
+    from the read to the write, so no other writer lands in between. The read is strict: an unreadable
+    file raises instead of yielding `default`, which would overwrite the real data. When the block exits
+    normally, the file is written only if its content changed; an exception in the block leaves it untouched.
+    Never call a load/save helper on the same path inside the block: the lock is not reentrant.
+    """
+    async with get_file_lock(path):
+        data = await _read_json_unlocked(path, default, scope, strict=True)
+        # `data` is private to this lock, so serializing it off the event loop is safe (async_json_dump's are not).
+        before = await asyncio.to_thread(json.dumps, data, indent=indent, ensure_ascii=ensure_ascii)
+        yield data
+        payload = await asyncio.to_thread(json.dumps, data, indent=indent, ensure_ascii=ensure_ascii)
+        if payload != before:
+            await asyncio.to_thread(write_text_atomic, path, payload)
 
 
 _blocks_retry_after = 0.0
@@ -1446,9 +1484,14 @@ async def load_blocks_async(strict=False):
     return cache_mngr.blocks
 
 
-async def save_blocks_async(data):
+@asynccontextmanager
+async def blocks_transaction():
+    """Ban lists, edited under the lock. The cache follows the file: it changes only once the write succeeded."""
+    async with json_transaction(
+        ADMINS_DIR / "blocks.json", {"global_commands": {}, "blocked_users": {}}, "load_blocks", ensure_ascii=False
+    ) as data:
+        yield data
     cache_mngr.blocks = data
-    await save_json_async(ADMINS_DIR / "blocks.json", data, ensure_ascii=False)
 
 
 async def load_configuration_async():
@@ -1463,24 +1506,33 @@ async def load_pseudos_async():
     return await load_json_async(JOUEURS_DIR / "discord_pseudos.json", {}, "load_pseudos")
 
 
-async def save_pseudos_async(data):
-    await save_json_async(JOUEURS_DIR / "discord_pseudos.json", data)
+@asynccontextmanager
+async def pseudos_transaction():
+    """Discord id -> GGE name links, edited under the lock."""
+    async with json_transaction(JOUEURS_DIR / "discord_pseudos.json", {}, "load_pseudos") as data:
+        yield data
 
 
 async def load_rivals_async():
     return await load_json_async(JOUEURS_DIR / "rival_radar.json", {}, "load_rivals", strict=True)
 
 
-async def save_rivals_async(data):
-    await save_json_async(JOUEURS_DIR / "rival_radar.json", data)
+@asynccontextmanager
+async def rivals_transaction():
+    """Rival radar, edited under the lock."""
+    async with json_transaction(JOUEURS_DIR / "rival_radar.json", {}, "load_rivals") as data:
+        yield data
 
 
 async def load_dungeons_async():
     return await load_json_async(JOUEURS_DIR / "forteresses_sessions.json", {"sessions": {}}, "load_dungeons")
 
 
-async def save_dungeons_async(data):
-    await save_json_async(JOUEURS_DIR / "forteresses_sessions.json", data)
+@asynccontextmanager
+async def dungeons_transaction():
+    """Fortress scan sessions, edited under the lock."""
+    async with json_transaction(JOUEURS_DIR / "forteresses_sessions.json", {"sessions": {}}, "load_dungeons") as data:
+        yield data
 
 
 def load_maintenance():
@@ -1538,13 +1590,19 @@ def migrate_radar_keys(data: dict) -> bool:
 
 
 async def load_surveillance_async():
+    """Radar state for reads. Legacy keys are migrated in memory; the next transaction writes them back."""
     data = await load_json_async(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance", strict=True)
     data.setdefault("alliances", {})
-    if migrate_radar_keys(data):
-        await save_surveillance_async(data)
-        logger.info("🔑 [Radar] surveillance.json migré vers des clés SERVEUR:id.")
+    migrate_radar_keys(data)
     return data
 
 
-async def save_surveillance_async(data):
-    await save_json_async(JOUEURS_DIR / "surveillance.json", data)
+@asynccontextmanager
+async def surveillance_transaction():
+    """Radar state edited under the lock, with the legacy key migration applied before the edit."""
+    async with json_transaction(JOUEURS_DIR / "surveillance.json", {"players": {}}, "load_surveillance") as data:
+        data.setdefault("players", {})
+        data.setdefault("alliances", {})
+        if migrate_radar_keys(data):
+            logger.info("🔑 [Radar] surveillance.json migré vers des clés SERVEUR:id.")
+        yield data

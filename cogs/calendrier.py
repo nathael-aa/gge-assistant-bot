@@ -3,6 +3,7 @@ import hashlib
 import logging
 import re
 import traceback
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 import discord
@@ -24,8 +25,8 @@ from utils import (
     get_file_lock,
     get_guild_config,
     get_server_config,
+    json_transaction,
     load_json_async,
-    save_json_async,
     setup_embed_footer,
     t,
 )
@@ -137,11 +138,13 @@ async def load_calendrier_async():
     return data
 
 
-async def save_calendrier_async(data):
-    try:
-        await save_json_async(CALENDRIER_FILE, data, indent=2, ensure_ascii=False)
-    except Exception as e:
-        logger.error(f"❌ [Calendar] Erreur d'écriture du fichier calendrier.json : {e}")
+@asynccontextmanager
+async def calendrier_transaction():
+    """calendrier.json edited under its lock, so the loop's cache save and the track commands cannot overwrite each other."""
+    async with json_transaction(CALENDRIER_FILE, {}, "load_calendrier", indent=2, ensure_ascii=False) as data:
+        data.setdefault("guilds", {})
+        data.setdefault("notified", [])
+        yield data
 
 
 class CalendrierCog(commands.GroupCog, group_name="calendar", group_description="Event calendar management"):
@@ -177,7 +180,6 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
         self.cached_events = events_actifs
 
     async def save_cache_to_file(self):
-        data = await load_calendrier_async()
         serialized = []
 
         for ev in self.cached_events:
@@ -185,8 +187,8 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                 {"id": ev.get("id"), "key": ev["key"], "start": ev["start"].isoformat(), "end": ev["end"].isoformat()}
             )
 
-        data["cached_events"] = serialized
-        await save_calendrier_async(data)
+        async with calendrier_transaction() as data:
+            data["cached_events"] = serialized
 
     async def cog_load(self):
         await self.load_cache_from_file()
@@ -210,14 +212,17 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             return
         langue, serveur = await get_guild_config(interaction)
 
-        data = await load_calendrier_async()
         guild_id = str(interaction.guild_id)
 
-        if guild_id not in data["guilds"]:
-            data["guilds"][guild_id] = {"channel_id": None, "tracked_alliances": []}
+        async with calendrier_transaction() as data:
+            if guild_id not in data["guilds"]:
+                data["guilds"][guild_id] = {"channel_id": None, "tracked_alliances": []}
+            tracked = data["guilds"][guild_id]["tracked_alliances"]
+            already = alliance_name.lower() in [a.lower() for a in tracked]
+            if not already:
+                tracked.append(alliance_name)
 
-        tracked = data["guilds"][guild_id]["tracked_alliances"]
-        if alliance_name.lower() in [a.lower() for a in tracked]:
+        if already:
             msg = t(
                 langue,
                 "cal_track_already",
@@ -225,9 +230,6 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                 defaut=f"{{e_error}} L'alliance **{alliance_name}** est déjà dans la liste de suivi de ce serveur.",
             )
             return await interaction.followup.send(msg)
-
-        tracked.append(alliance_name)
-        await save_calendrier_async(data)
 
         obs.record_guild_event(
             "calendar_track_alliance",
@@ -258,10 +260,18 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             return
         langue, serveur = await get_guild_config(interaction)
 
-        data = await load_calendrier_async()
         guild_id = str(interaction.guild_id)
 
-        if guild_id not in data["guilds"]:
+        async with calendrier_transaction() as data:
+            known = guild_id in data["guilds"]
+            tracked = data["guilds"].get(guild_id, {}).get("tracked_alliances", [])
+            present = alliance_name.lower() in [a.lower() for a in tracked]
+            if known and present:
+                data["guilds"][guild_id]["tracked_alliances"] = [
+                    a for a in tracked if a.lower() != alliance_name.lower()
+                ]
+
+        if not known:
             msg_err = t(
                 langue,
                 "cal_untrack_no_config",
@@ -269,8 +279,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
             )
             return await interaction.followup.send(msg_err)
 
-        tracked = data["guilds"][guild_id]["tracked_alliances"]
-        if alliance_name.lower() not in [a.lower() for a in tracked]:
+        if not present:
             msg_not_found = t(
                 langue,
                 "cal_untrack_not_found",
@@ -278,9 +287,6 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                 defaut=f"{{e_error}} L'alliance **{alliance_name}** n'est pas dans la liste de suivi.",
             )
             return await interaction.followup.send(msg_not_found)
-
-        data["guilds"][guild_id]["tracked_alliances"] = [a for a in tracked if a.lower() != alliance_name.lower()]
-        await save_calendrier_async(data)
 
         msg_success = t(
             langue,

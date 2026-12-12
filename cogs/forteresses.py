@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import time
 import traceback
@@ -20,6 +19,8 @@ from utils import (
     PaginationView,
     add_ggetracker_button,
     build_ggetracker_url,
+    dungeons_transaction,
+    fmt_net_err,
     get_api_headers,
     get_cached_data,
     get_server_config,
@@ -27,19 +28,11 @@ from utils import (
     load_dungeons_async,
     load_json_async,
     prompt_vote_if_lucky,
-    save_dungeons_async,
     setup_embed_footer,
     t,
 )
 
 logger = logging.getLogger("GGE_Bot")
-
-
-def _fmt_net_err(exc: Exception) -> str:
-    msg = str(exc).strip()
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return f"TimeoutError ({msg})" if msg else "TimeoutError (délai dépassé)"
-    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
 class FortressActionView(GuardedView):
@@ -311,7 +304,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                             "last_attack": d.get("last_attack", ""),
                         }
         except Exception as e:
-            logger.warning(f"⚠️ [Forts] Erreur API lors de la vérification globale : {_fmt_net_err(e)}")
+            logger.warning(f"⚠️ [Forts] Erreur API lors de la vérification globale : {fmt_net_err(e)}")
             obs.record_error(source="background", scope="verify_and_send", exception=e, cog="forteresses")
 
         embed = discord.Embed(
@@ -392,13 +385,12 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         if modifie:
             maintenant = discord.utils.utcnow()
             freq = info.get("frequence_minutes", 5)
-            # Re-read after the API call so other users' changes made meanwhile are kept.
-            data = await load_dungeons_async()
-            fresh_info = data.get("sessions", {}).get(user_id)
-            if fresh_info and fresh_info.get("end_time") == info.get("end_time"):
-                fresh_info["notified"] = notified
-                fresh_info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
-                await save_dungeons_async(data)
+            # Under the lock, after the API call, so other users' changes made meanwhile are kept.
+            async with dungeons_transaction() as data:
+                fresh_info = data.get("sessions", {}).get(user_id)
+                if fresh_info and fresh_info.get("end_time") == info.get("end_time"):
+                    fresh_info["notified"] = notified
+                    fresh_info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
 
         if cibles_list:
             await self.disable_previous_relaunch_buttons(user_id)
@@ -542,7 +534,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                                 cibles_moins_1h.append(cible_data)
 
         except Exception as e:
-            logger.warning(f"⚠️ [Forts] Erreur API Globale fetch_cibles : {_fmt_net_err(e)}")
+            logger.warning(f"⚠️ [Forts] Erreur API Globale fetch_cibles : {fmt_net_err(e)}")
             obs.record_error(source="background", scope="fetch_cibles", exception=e, cog="forteresses")
 
         last_scan_str = await self.fetch_meta_scan(session, headers)
@@ -753,8 +745,8 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             nom_joueur, kids, DIST_MAX, info_session["notified"], self.bot.session, serveur=serveur, langue=langue
         )
 
-        data["sessions"][user_id] = info_session
-        await save_dungeons_async(data)
+        async with dungeons_transaction() as data:
+            data.setdefault("sessions", {})[user_id] = info_session
 
         if interaction.guild:
             obs.record_guild_event(
@@ -840,14 +832,13 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             return
 
         langue, serveur = await get_server_config(interaction)
-        data = await load_dungeons_async()
         user_id = str(interaction.user.id)
 
         await self.deactivate_user_views(user_id)
 
-        if user_id in data["sessions"]:
-            session_info = data["sessions"].pop(user_id)
-            await save_dungeons_async(data)
+        async with dungeons_transaction() as data:
+            session_info = data.get("sessions", {}).pop(user_id, None)
+        if session_info is not None:
             logger.info(f"🛑 [Forts] {interaction.user.name} a stoppé son scan radar.")
 
             if interaction.guild:
@@ -962,7 +953,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                             dm_blocked=1,
                         )
                     except Exception as e:
-                        logger.error(f"❌ [Forts] Erreur d'envoi MP à {user_id}: {_fmt_net_err(e)}")
+                        logger.error(f"❌ [Forts] Erreur d'envoi MP à {user_id}: {fmt_net_err(e)}")
                         obs.record_alert(
                             source="fortress",
                             alert_type="spawned",
@@ -975,18 +966,17 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                         )
 
             if sessions_modifiees:
-                # Re-read: users may have started/stopped a session while this loop was scanning.
-                fresh = await load_dungeons_async()
-                fresh_sessions = fresh.setdefault("sessions", {})
-                # Match on end_time so a session restarted meanwhile is left untouched.
-                for user_id, end_time in ended_sessions:
-                    if fresh_sessions.get(user_id, {}).get("end_time") == end_time:
-                        del fresh_sessions[user_id]
-                for user_id, info in sessions.items():
-                    if fresh_sessions.get(user_id, {}).get("end_time") == info.get("end_time"):
-                        fresh_sessions[user_id]["next_scan"] = info.get("next_scan")
-                        fresh_sessions[user_id]["notified"] = info.get("notified", [])
-                await save_dungeons_async(fresh)
+                # Under the lock: users may have started/stopped a session while this loop was scanning.
+                async with dungeons_transaction() as fresh:
+                    fresh_sessions = fresh.setdefault("sessions", {})
+                    # Match on end_time so a session restarted meanwhile is left untouched.
+                    for user_id, end_time in ended_sessions:
+                        if fresh_sessions.get(user_id, {}).get("end_time") == end_time:
+                            del fresh_sessions[user_id]
+                    for user_id, info in sessions.items():
+                        if fresh_sessions.get(user_id, {}).get("end_time") == info.get("end_time"):
+                            fresh_sessions[user_id]["next_scan"] = info.get("next_scan")
+                            fresh_sessions[user_id]["notified"] = info.get("notified", [])
 
         except Exception as e:
             logger.error(f"❌ [Forts CRASH FATAL] : {traceback.format_exc()}")
@@ -1031,7 +1021,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                             player_id = str(p_data.get("player_id", p_data.get("id", "")))
                             vrai_nom = p_data.get("player_name", player)
             except Exception as e:
-                logger.warning(f"⚠️ [Forts] Erreur recherche joueur API : {_fmt_net_err(e)}")
+                logger.warning(f"⚠️ [Forts] Erreur recherche joueur API : {fmt_net_err(e)}")
 
         if not player_id:
             return await interaction.followup.send(
@@ -1057,9 +1047,9 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                 data = await r.json()
                 dungeons = data.get("dungeons", [])
         except Exception as e:
-            logger.warning(f"⚠️ [Forts] Erreur API Fortress History : {_fmt_net_err(e)}")
+            logger.warning(f"⚠️ [Forts] Erreur API Fortress History : {fmt_net_err(e)}")
             return await interaction.followup.send(
-                t(langue, "ev_err_tech", e=_fmt_net_err(e), defaut=f"{{e_error}} Erreur technique : {_fmt_net_err(e)}")
+                t(langue, "ev_err_tech", e=fmt_net_err(e), defaut=f"{{e_error}} Erreur technique : {fmt_net_err(e)}")
             )
 
         if not dungeons:

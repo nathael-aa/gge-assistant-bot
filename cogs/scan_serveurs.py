@@ -60,7 +60,11 @@ class ScanServeursCog(commands.Cog):
             ]
         }
         try:
-            await self.bot.session.post(self.webhook_url, json=payload, timeout=aiohttp.ClientTimeout(total=10))
+            # async with releases the response; a bare await left it open.
+            async with self.bot.session.post(
+                self.webhook_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
+            ):
+                pass
         except Exception as e:
             logger.error(f"❌ [Scanner] Impossible d'envoyer l'alerte Discord : {e}")
 

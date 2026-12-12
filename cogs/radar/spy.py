@@ -14,14 +14,15 @@ from utils import (
     CONFIG_DIR,
     SUPPORTED_LANGS,
     build_ggetracker_url,
+    fmt_net_err,
     format_num,
     get_api_headers,
     get_discord_timestamp,
     gge_id,
     load_surveillance_async,
     radar_target_id,
-    save_surveillance_async,
     setup_embed_footer,
+    surveillance_transaction,
     t,
 )
 
@@ -29,13 +30,6 @@ logger = logging.getLogger("GGE_Bot")
 
 # Radar alliance keys already reported as unusable: the loop runs every 20 s, warn once per process.
 _bad_alliance_keys: set[str] = set()
-
-
-def _fmt_net_err(exc: Exception) -> str:
-    msg = str(exc).strip()
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return f"TimeoutError ({msg})" if msg else "TimeoutError (délai dépassé)"
-    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
 # Fields radar_spy_task writes on tracked entries. Keep in sync when the loop starts storing a new one.
@@ -195,7 +189,7 @@ class RadarSpyMixin:
                 self.guilds_to_purge.add(guild_id_str)
             except Exception as e:
                 logger.warning(
-                    f"⚠️ [Radar Spy] Impossible d'envoyer l'alerte radar au serveur {guild_id_str} : {_fmt_net_err(e)}"
+                    f"⚠️ [Radar Spy] Impossible d'envoyer l'alerte radar au serveur {guild_id_str} : {fmt_net_err(e)}"
                 )
 
     @tasks.loop(seconds=20)
@@ -303,10 +297,10 @@ class RadarSpyMixin:
                     finally:
                         r_base.close()
                 except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                    logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout check global {serveur} : {_fmt_net_err(e)}")
+                    logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout check global {serveur} : {fmt_net_err(e)}")
                     continue
                 except Exception as e:
-                    logger.error(f"❌ [Radar Spy] Erreur check global {serveur} : {_fmt_net_err(e)}")
+                    logger.error(f"❌ [Radar Spy] Erreur check global {serveur} : {fmt_net_err(e)}")
                     continue
 
                 for a_id, a_info in targets["alliances"]:
@@ -584,9 +578,9 @@ class RadarSpyMixin:
                         finally:
                             r_live.close()
                     except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout analyse alliance {a_id} : {_fmt_net_err(e)}")
+                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout analyse alliance {a_id} : {fmt_net_err(e)}")
                     except Exception as e:
-                        logger.error(f"❌ [Radar Spy] Erreur analyse alliance {a_id} : {_fmt_net_err(e)}")
+                        logger.error(f"❌ [Radar Spy] Erreur analyse alliance {a_id} : {fmt_net_err(e)}")
 
                 tracked_players = targets["players"]
                 if tracked_players:
@@ -919,14 +913,14 @@ class RadarSpyMixin:
                                             changes_detected = True
                                     except Exception as loop_e:
                                         logger.error(
-                                            f"❌ [Radar Spy] Erreur de parsing pour le joueur {info.get('name')}: {_fmt_net_err(loop_e)}"
+                                            f"❌ [Radar Spy] Erreur de parsing pour le joueur {info.get('name')}: {fmt_net_err(loop_e)}"
                                         )
                         finally:
                             r.close()
                     except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Bulk Players ({serveur}) : {_fmt_net_err(e)}")
+                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Bulk Players ({serveur}) : {fmt_net_err(e)}")
                     except Exception as e:
-                        logger.error(f"❌ [Radar Spy] Erreur Bulk Players ({serveur}) : {_fmt_net_err(e)}")
+                        logger.error(f"❌ [Radar Spy] Erreur Bulk Players ({serveur}) : {fmt_net_err(e)}")
 
                 # Relocations of the watched players, by id, from /changes. Page 1 of /server/movements only held
                 # the last 10 moves of the whole server and was matched by name, so a renamed player was lost.
@@ -1011,74 +1005,65 @@ class RadarSpyMixin:
                         finally:
                             r.close()
                     except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Changes ({serveur}) : {_fmt_net_err(e)}")
+                        logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout Changes ({serveur}) : {fmt_net_err(e)}")
                     except Exception as e:
-                        logger.error(f"❌ [Radar Spy] Erreur Changes ({serveur}) : {_fmt_net_err(e)}")
+                        logger.error(f"❌ [Radar Spy] Erreur Changes ({serveur}) : {fmt_net_err(e)}")
 
             if changes_detected or self.users_to_purge or self.guilds_to_purge:
-                # Re-read: users may have (un)subscribed while this loop was fetching. Copy back only
-                # the tracking fields this loop writes, so their subscription changes are kept.
+                # Under the lock, on the fresh file: users may have (un)subscribed while this loop was fetching.
+                # Copy back only the tracking fields this loop writes, so their subscription changes are kept.
+                # The read is strict: an unreadable file raises instead of being rewritten from this snapshot.
                 snapshot = data
-                try:
-                    data = await load_surveillance_async()
-                except Exception:
-                    # Alerts already went out: save this cycle's state rather than resend them 20 s later.
-                    data = snapshot
-                else:
+                async with surveillance_transaction() as data:
                     for kind, fields in RADAR_LOOP_FIELDS.items():
                         for obj_id, fresh_info in data.get(kind, {}).items():
                             old_info = snapshot.get(kind, {}).get(obj_id, {})
                             fresh_info.update({k: old_info[k] for k in fields if k in old_info})
 
-            if self.users_to_purge:
-                for uid in self.users_to_purge:
-                    for p_id in list(data.get("players", {}).keys()):
-                        if uid in data["players"][p_id].get("abonnes", {}):
-                            del data["players"][p_id]["abonnes"][uid]
-                            if not data["players"][p_id].get("abonnes", {}) and not data["players"][p_id].get(
-                                "guild_abonnes", {}
-                            ):
-                                del data["players"][p_id]
+                    if self.users_to_purge:
+                        for uid in self.users_to_purge:
+                            for p_id in list(data.get("players", {}).keys()):
+                                if uid in data["players"][p_id].get("abonnes", {}):
+                                    del data["players"][p_id]["abonnes"][uid]
+                                    if not data["players"][p_id].get("abonnes", {}) and not data["players"][p_id].get(
+                                        "guild_abonnes", {}
+                                    ):
+                                        del data["players"][p_id]
 
-                    for a_id in list(data.get("alliances", {}).keys()):
-                        if uid in data["alliances"][a_id].get("abonnes", {}):
-                            del data["alliances"][a_id]["abonnes"][uid]
-                            if not data["alliances"][a_id].get("abonnes", {}) and not data["alliances"][a_id].get(
-                                "guild_abonnes", {}
-                            ):
-                                del data["alliances"][a_id]
+                            for a_id in list(data.get("alliances", {}).keys()):
+                                if uid in data["alliances"][a_id].get("abonnes", {}):
+                                    del data["alliances"][a_id]["abonnes"][uid]
+                                    if not data["alliances"][a_id].get("abonnes", {}) and not data["alliances"][
+                                        a_id
+                                    ].get("guild_abonnes", {}):
+                                        del data["alliances"][a_id]
 
-                logger.info(f"🧹 [Radar Spy] Purge MP terminée pour {len(self.users_to_purge)} compte(s).")
-                self.users_to_purge.clear()
-                changes_detected = True
+                        logger.info(f"🧹 [Radar Spy] Purge MP terminée pour {len(self.users_to_purge)} compte(s).")
+                        self.users_to_purge.clear()
 
-            if self.guilds_to_purge:
-                for gid in self.guilds_to_purge:
-                    if gid in data.get("guild_configs", {}):
-                        del data["guild_configs"][gid]
+                    if self.guilds_to_purge:
+                        for gid in self.guilds_to_purge:
+                            if gid in data.get("guild_configs", {}):
+                                del data["guild_configs"][gid]
 
-                    for p_id in list(data.get("players", {}).keys()):
-                        if gid in data["players"][p_id].get("guild_abonnes", {}):
-                            del data["players"][p_id]["guild_abonnes"][gid]
-                            if not data["players"][p_id].get("abonnes", {}) and not data["players"][p_id].get(
-                                "guild_abonnes", {}
-                            ):
-                                del data["players"][p_id]
+                            for p_id in list(data.get("players", {}).keys()):
+                                if gid in data["players"][p_id].get("guild_abonnes", {}):
+                                    del data["players"][p_id]["guild_abonnes"][gid]
+                                    if not data["players"][p_id].get("abonnes", {}) and not data["players"][p_id].get(
+                                        "guild_abonnes", {}
+                                    ):
+                                        del data["players"][p_id]
 
-                    for a_id in list(data.get("alliances", {}).keys()):
-                        if gid in data["alliances"][a_id].get("guild_abonnes", {}):
-                            del data["alliances"][a_id]["guild_abonnes"][gid]
-                            if not data["alliances"][a_id].get("abonnes", {}) and not data["alliances"][a_id].get(
-                                "guild_abonnes", {}
-                            ):
-                                del data["alliances"][a_id]
+                            for a_id in list(data.get("alliances", {}).keys()):
+                                if gid in data["alliances"][a_id].get("guild_abonnes", {}):
+                                    del data["alliances"][a_id]["guild_abonnes"][gid]
+                                    if not data["alliances"][a_id].get("abonnes", {}) and not data["alliances"][
+                                        a_id
+                                    ].get("guild_abonnes", {}):
+                                        del data["alliances"][a_id]
 
-                logger.info(f"🧹 [Radar Spy] Purge Guilds terminée pour {len(self.guilds_to_purge)} serveur(s).")
-                self.guilds_to_purge.clear()
-                changes_detected = True
-
-            if changes_detected:
-                await save_surveillance_async(data)
+                        logger.info(f"🧹 [Radar Spy] Purge Guilds terminée pour {len(self.guilds_to_purge)} serveur(s).")
+                        self.guilds_to_purge.clear()
 
         except Exception as e:
             logger.error(f"❌ [RADAR CRASH] : {traceback.format_exc()}")

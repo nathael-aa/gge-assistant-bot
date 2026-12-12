@@ -3,6 +3,7 @@ import logging
 import time
 import traceback
 import urllib.parse
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 import aiohttp
@@ -21,12 +22,15 @@ from utils import (
     add_ggetracker_button,
     build_ggetracker_url,
     find_player_in_cache,
+    fmt_net_err,
     format_num,
     get_api_headers,
     get_cached_data,
     get_discord_timestamp,
+    get_month_name,
     get_server_config,
     joueur_autocomplete,
+    json_transaction,
     load_json_async,
     prompt_vote_if_lucky,
     save_json_async,
@@ -41,13 +45,6 @@ STORM_CONFIG_PATH = SERVEURS_DIR / "storm_alerts.json"
 ACTIVE_ALERTS_PATH = SERVEURS_DIR / "storm_active_alerts.json"
 
 
-def _fmt_net_err(exc: Exception) -> str:
-    msg = str(exc).strip()
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
-        return f"TimeoutError ({msg})" if msg else "TimeoutError (délai dépassé)"
-    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
-
-
 # ===========================================
 # 💾 GESTION DE LA SAUVEGARDE
 # ===========================================
@@ -55,8 +52,13 @@ async def load_storm_config():
     return await load_json_async(STORM_CONFIG_PATH, {"guilds": {}, "notified": []}, "load_storm_config")
 
 
-async def save_storm_config(data):
-    await save_json_async(STORM_CONFIG_PATH, data, ensure_ascii=False)
+@asynccontextmanager
+async def storm_transaction():
+    """Storm alert config, edited under the lock. An unreadable file raises: it is never rewritten from defaults."""
+    async with json_transaction(
+        STORM_CONFIG_PATH, {"guilds": {}, "notified": []}, "load_storm_config", ensure_ascii=False
+    ) as data:
+        yield data
 
 
 # ===========================================
@@ -89,10 +91,6 @@ def get_isle_name(isle_id, langue):
         return t(langue, "storm_res_unknown", defaut="Unknown Island")
     name = t(langue, res_data["key"], defaut=res_data["def"])
     return f"{name} ({res_data['qty']})"
-
-
-def get_month_name(month_num_str, langue="fr"):
-    return t(langue, f"month_{month_num_str}", defaut=month_num_str)
 
 
 # ===========================================
@@ -392,9 +390,9 @@ class IlesOrageusesCog(commands.Cog):
                 if attempt == 0:
                     await asyncio.sleep(1.5)
                     continue
-                logger.warning(f"⚠️ [Storms Alerts] Réseau/Timeout API ({label}) pour {gge_server} : {_fmt_net_err(e)}")
+                logger.warning(f"⚠️ [Storms Alerts] Réseau/Timeout API ({label}) pour {gge_server} : {fmt_net_err(e)}")
             except Exception as e:
-                logger.error(f"❌ [Storms Alerts] Erreur API ({label}) pour {gge_server} : {_fmt_net_err(e)}")
+                logger.error(f"❌ [Storms Alerts] Erreur API ({label}) pour {gge_server} : {fmt_net_err(e)}")
                 break
         return {}
 
@@ -433,12 +431,12 @@ class IlesOrageusesCog(commands.Cog):
                     await asyncio.sleep(1.0)
                     continue
                 logger.warning(
-                    f"⚠️ [Storms Alerts] Réseau/Timeout édition message {message.id} (salon {channel_id}) : {_fmt_net_err(e)}"
+                    f"⚠️ [Storms Alerts] Réseau/Timeout édition message {message.id} (salon {channel_id}) : {fmt_net_err(e)}"
                 )
                 return True
             except Exception as e:
                 logger.warning(
-                    f"⚠️ [Storms Alerts] Erreur édition message {message.id} (salon {channel_id}) : {_fmt_net_err(e)}"
+                    f"⚠️ [Storms Alerts] Erreur édition message {message.id} (salon {channel_id}) : {fmt_net_err(e)}"
                 )
                 return True
             finally:
@@ -522,7 +520,7 @@ class IlesOrageusesCog(commands.Cog):
                         return await current_inter.followup.send(msg, ephemeral=is_refresh)
                     data = await r.json()
             except Exception as e:
-                logger.error(f"❌ [Storms] Erreur connexion API {url}: {_fmt_net_err(e)}")
+                logger.error(f"❌ [Storms] Erreur connexion API {url}: {fmt_net_err(e)}")
                 obs.record_error(source="command", scope="storm_forts", exception=e, cog="storms")
                 return await current_inter.followup.send(
                     t(langue, "cmd_storm_api_err", defaut="{e_error} Error connecting to the Storms API."),
@@ -653,7 +651,7 @@ class IlesOrageusesCog(commands.Cog):
                         return await current_inter.followup.send(msg, ephemeral=is_refresh)
                     data = await r.json()
             except Exception as e:
-                logger.error(f"❌ [Storms] Erreur connexion API {url}: {_fmt_net_err(e)}")
+                logger.error(f"❌ [Storms] Erreur connexion API {url}: {fmt_net_err(e)}")
                 obs.record_error(source="command", scope="storm_isles", exception=e, cog="storms")
                 return await current_inter.followup.send(
                     t(langue, "cmd_storm_api_err", defaut="{e_error} Error connecting to the Storms API."),
@@ -787,7 +785,7 @@ class IlesOrageusesCog(commands.Cog):
                         return await current_inter.followup.send(msg, ephemeral=is_refresh)
                     data = await r.json()
             except Exception as e:
-                logger.error(f"❌ [Storms] Erreur connexion API {url}: {_fmt_net_err(e)}")
+                logger.error(f"❌ [Storms] Erreur connexion API {url}: {fmt_net_err(e)}")
                 obs.record_error(source="command", scope="storm_occupier", exception=e, cog="storms")
                 return await current_inter.followup.send(
                     t(langue, "cmd_storm_api_err", defaut="{e_error} Error connecting to the Storms API."),
@@ -874,7 +872,7 @@ class IlesOrageusesCog(commands.Cog):
                     )
                 data = await r.json()
         except Exception as e:
-            logger.error(f"❌ [Storms] Erreur connexion API {url}: {_fmt_net_err(e)}")
+            logger.error(f"❌ [Storms] Erreur connexion API {url}: {fmt_net_err(e)}")
             obs.record_error(source="command", scope="storm_status", exception=e, cog="storms")
             return await interaction.followup.send(
                 t(langue, "cmd_storm_api_err", defaut="{e_error} Error connecting to the Storms API.")
@@ -973,7 +971,7 @@ class IlesOrageusesCog(commands.Cog):
                     )
                 snapshots = (await resp.json()).get("snapshots", [])
         except Exception as e:
-            logger.error(f"❌ [Storms] ERREUR API Aquamarine : {_fmt_net_err(e)}")
+            logger.error(f"❌ [Storms] ERREUR API Aquamarine : {fmt_net_err(e)}")
             obs.record_error(source="command", scope="storm_player", exception=e, cog="storms")
             return await interaction.followup.send(
                 t(
@@ -1224,7 +1222,7 @@ class IlesOrageusesCog(commands.Cog):
                     if isinstance(resp, aiohttp.ClientResponse) and resp.status == 200:
                         players.extend((await resp.json()).get("players", []))
         except Exception as e:
-            logger.error(f"❌ [Storms] Erreur connexion API pour leaderboard : {_fmt_net_err(e)}")
+            logger.error(f"❌ [Storms] Erreur connexion API pour leaderboard : {fmt_net_err(e)}")
             obs.record_error(source="command", scope="classement_iles", exception=e, cog="storms")
             return await interaction.followup.send(
                 t(langue, "ev_err_api_unavail", defaut="{e_error} API indisponible.")
@@ -1545,7 +1543,7 @@ class IlesOrageusesCog(commands.Cog):
                                     break
                                 except Exception as e:
                                     logger.warning(
-                                        f"⚠️ [Storms Alerts] Erreur envoi Île sur {channel_id} : {_fmt_net_err(e)}"
+                                        f"⚠️ [Storms Alerts] Erreur envoi Île sur {channel_id} : {fmt_net_err(e)}"
                                     )
 
                     # ==========================================
@@ -1609,7 +1607,7 @@ class IlesOrageusesCog(commands.Cog):
                                         break
                                     except Exception as e:
                                         logger.warning(
-                                            f"⚠️ [Storms Alerts] Erreur envoi Fort sur {fort_channel_id} : {_fmt_net_err(e)}"
+                                            f"⚠️ [Storms Alerts] Erreur envoi Fort sur {fort_channel_id} : {fmt_net_err(e)}"
                                         )
 
             if guilds_to_purge:
@@ -1715,29 +1713,27 @@ class IlesOrageusesCog(commands.Cog):
             await self._save_active_alerts()
 
             if modifie:
-                # Re-read: setup/stop commands may have saved while this loop was sending, don't overwrite them.
-                data = await load_storm_config()
-                fresh_notified = data.get("notified", [])
-                fresh_notified += [uid for uid in notified if uid not in fresh_notified]
-                data["notified"] = fresh_notified[-200:]
+                # Under the lock, on the fresh file: setup/stop commands may have saved while this loop was sending.
+                async with storm_transaction() as data:
+                    fresh_notified = data.get("notified", [])
+                    fresh_notified += [uid for uid in notified if uid not in fresh_notified]
+                    data["notified"] = fresh_notified[-200:]
 
-                for gid, module_type in guilds_to_purge:
-                    if gid in data.get("guilds", {}):
-                        if module_type == "isle":
-                            for k in ("isle_channel_id", "isle_ping_small", "isle_ping_big", "isle_ping_role"):
-                                data["guilds"][gid].pop(k, None)
-                        elif module_type == "fort":
-                            for k in ("fort_channel_id", "fort_min_level", "fort_ping_role"):
-                                data["guilds"][gid].pop(k, None)
-                        if not data["guilds"][gid].get("isle_channel_id") and not data["guilds"][gid].get(
-                            "fort_channel_id"
-                        ):
-                            del data["guilds"][gid]
-                        logger.info(
-                            f"🧹 [Storms Alerts] Abonnement {module_type} purgé (salon inaccessible) pour {gid}."
-                        )
-
-                await save_storm_config(data)
+                    for gid, module_type in guilds_to_purge:
+                        if gid in data.get("guilds", {}):
+                            if module_type == "isle":
+                                for k in ("isle_channel_id", "isle_ping_small", "isle_ping_big", "isle_ping_role"):
+                                    data["guilds"][gid].pop(k, None)
+                            elif module_type == "fort":
+                                for k in ("fort_channel_id", "fort_min_level", "fort_ping_role"):
+                                    data["guilds"][gid].pop(k, None)
+                            if not data["guilds"][gid].get("isle_channel_id") and not data["guilds"][gid].get(
+                                "fort_channel_id"
+                            ):
+                                del data["guilds"][gid]
+                            logger.info(
+                                f"🧹 [Storms Alerts] Abonnement {module_type} purgé (salon inaccessible) pour {gid}."
+                            )
 
         except Exception as e:
             logger.error(f"❌ [Storms Alerts CRASH FATAL] : {traceback.format_exc()}")

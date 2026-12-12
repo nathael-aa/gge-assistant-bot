@@ -3,7 +3,6 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -438,6 +437,16 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
+                "name": "/storm player",
+                "desc_key": "help_cmd_storm_player",
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "required_module": "storm",
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
                 "name": "/storm leaderboard",
                 "desc_key": "help_cmd_leaderboard_storm",
                 "server_only": False,
@@ -665,6 +674,56 @@ HELP_CONFIG = {
                 "hide_in_help": False,
             },
             {
+                "name": "/radar private add_player",
+                "desc_key": "help_cmd_radar_private_add_player",
+                "required_module": None,
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
+                "name": "/radar private add_alliance",
+                "desc_key": "help_cmd_radar_private_add_alliance",
+                "required_module": None,
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
+                "name": "/radar private remove_player",
+                "desc_key": "help_cmd_radar_private_remove_player",
+                "required_module": None,
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
+                "name": "/radar private remove_alliance",
+                "desc_key": "help_cmd_radar_private_remove_alliance",
+                "required_module": None,
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
+                "name": "/radar private list",
+                "desc_key": "help_cmd_radar_private_list",
+                "required_module": None,
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
                 "name": "/rival start",
                 "desc_key": "help_cmd_rival_start",
                 "required_module": None,
@@ -701,6 +760,16 @@ HELP_CONFIG = {
                 "server_only": False,
                 "private_only": True,
                 "admin_only": False,
+                "wip": False,
+                "hide_in_help": False,
+            },
+            {
+                "name": "/fortress history",
+                "desc_key": "help_cmd_fortress_history",
+                "server_only": False,
+                "private_only": False,
+                "admin_only": False,
+                "required_module": "fortress",
                 "wip": False,
                 "hide_in_help": False,
             },
@@ -1062,7 +1131,7 @@ class AideCog(commands.Cog):
             except Exception:
                 return t(langue, "statut_api_unknown", defaut="Date inconnue")
 
-        session = self.bot.session if hasattr(self.bot, "session") and self.bot.session else aiohttp.ClientSession()
+        session = self.bot.session  # session partagée : aucune session de repli à fermer
         api_title = t(langue, "statut_api_title", defaut="📡 API GGE-Tracker (Live)")
 
         try:

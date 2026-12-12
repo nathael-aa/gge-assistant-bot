@@ -7,9 +7,8 @@ from utils import (
     GgeTrackerLinkView,
     GuardedView,
     build_ggetracker_url,
-    load_surveillance_async,
     radar_target_id,
-    save_surveillance_async,
+    surveillance_transaction,
     t,
 )
 
@@ -64,15 +63,15 @@ class RadarSettingsView(_ExpiringSettingsView):
 
     async def toggle_pref(self, pref_key: str):
         try:
-            data = await load_surveillance_async()
             dict_key = "abonnes" if self.entity_type == "user" else "guild_abonnes"
-
-            if self.p_id in data.get("players", {}) and self.entity_id in data["players"][self.p_id].get(dict_key, {}):
-                current = data["players"][self.p_id][dict_key][self.entity_id].get(pref_key, False)
-                new_val = not current
-                data["players"][self.p_id][dict_key][self.entity_id][pref_key] = new_val
-                self.prefs[pref_key] = new_val
-                await save_surveillance_async(data)
+            async with surveillance_transaction() as data:
+                if self.p_id in data.get("players", {}) and self.entity_id in data["players"][self.p_id].get(
+                    dict_key, {}
+                ):
+                    current = data["players"][self.p_id][dict_key][self.entity_id].get(pref_key, False)
+                    new_val = not current
+                    data["players"][self.p_id][dict_key][self.entity_id][pref_key] = new_val
+                    self.prefs[pref_key] = new_val
         except Exception as e:
             logger.error(f"❌ [Views] Erreur toggle_pref ({pref_key}) : {e}")
 
@@ -180,17 +179,15 @@ class RadarAllianceSettingsView(_ExpiringSettingsView):
 
     async def toggle_pref(self, pref_key: str):
         try:
-            data = await load_surveillance_async()
             dict_key = "abonnes" if self.entity_type == "user" else "guild_abonnes"
-
-            if self.a_id in data.get("alliances", {}) and self.entity_id in data["alliances"][self.a_id].get(
-                dict_key, {}
-            ):
-                current = data["alliances"][self.a_id][dict_key][self.entity_id].get(pref_key, False)
-                new_val = not current
-                data["alliances"][self.a_id][dict_key][self.entity_id][pref_key] = new_val
-                self.prefs[pref_key] = new_val
-                await save_surveillance_async(data)
+            async with surveillance_transaction() as data:
+                if self.a_id in data.get("alliances", {}) and self.entity_id in data["alliances"][self.a_id].get(
+                    dict_key, {}
+                ):
+                    current = data["alliances"][self.a_id][dict_key][self.entity_id].get(pref_key, False)
+                    new_val = not current
+                    data["alliances"][self.a_id][dict_key][self.entity_id][pref_key] = new_val
+                    self.prefs[pref_key] = new_val
         except Exception as e:
             logger.error(f"❌ [Views] Erreur toggle_pref alli ({pref_key}) : {e}")
 

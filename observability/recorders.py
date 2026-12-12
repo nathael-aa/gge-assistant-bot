@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 import os
 import time
 import traceback
@@ -188,23 +189,83 @@ def fingerprint_exception(exception: BaseException) -> str:
     return hashlib.sha1(signature.encode("utf-8", "replace")).hexdigest()[:16]
 
 
-async def _send_observability_webhook(titre: str, description: str):
-    """Envoie le rapport de crash via Webhook sans dépendre de la session du bot."""
+logger = logging.getLogger("GGE_Bot")
+
+# One crash alert per signature (source, scope, fingerprint) every 10 minutes. Every occurrence is still recorded.
+_ALERT_COOLDOWN_S = 600.0
+_ALERT_CACHE_MAX = 512
+_last_alert_at: dict[str, float] = {}
+_background: set[asyncio.Task] = set()
+_webhook_session: aiohttp.ClientSession | None = None
+
+
+def spawn(coro, name: str = "") -> asyncio.Task | None:
+    """Runs a fire-and-forget coroutine. asyncio keeps only weak references to tasks, so this keeps one and logs failures."""
+    try:
+        task = asyncio.get_running_loop().create_task(coro, name=name or None)
+    except RuntimeError:
+        coro.close()
+        return None
+    _background.add(task)
+    task.add_done_callback(_background_done)
+    return task
+
+
+def _background_done(task: asyncio.Task) -> None:
+    _background.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error(f"❌ [Background] Tâche '{task.get_name()}' en échec : {exc!r}")
+
+
+async def drain_background(timeout: float = 5.0) -> None:
+    """Waits for the fire-and-forget tasks still running, so a shutdown does not drop their alerts."""
+    pending = [task for task in _background if not task.done()]
+    if pending:
+        await asyncio.wait(pending, timeout=timeout)
+
+
+def _should_alert(key: str) -> bool:
+    now = time.monotonic()
+    last = _last_alert_at.get(key)
+    if last is not None and now - last < _ALERT_COOLDOWN_S:
+        return False
+    if len(_last_alert_at) >= _ALERT_CACHE_MAX:
+        _last_alert_at.clear()
+    _last_alert_at[key] = now
+    return True
+
+
+def _get_webhook_session() -> aiohttp.ClientSession:
+    global _webhook_session
+    if _webhook_session is None or _webhook_session.closed:
+        _webhook_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
+    return _webhook_session
+
+
+async def close_webhook_session() -> None:
+    global _webhook_session
+    if _webhook_session is not None and not _webhook_session.closed:
+        await _webhook_session.close()
+    _webhook_session = None
+
+
+async def send_crash_alert(titre: str, description: str, dedupe_key: str = "") -> None:
+    """Sends a crash report to WEBHOOK_SYSTEM, at most once per dedupe_key every 10 minutes."""
     webhook_url = os.getenv("WEBHOOK_SYSTEM")
     if not webhook_url or webhook_url.startswith("https://discord.com/api/webhooks/TON/"):
         return
+    if dedupe_key and not _should_alert(dedupe_key):
+        return
 
     embed = discord.Embed(title=titre, description=description, color=0x8B0000)
-    embed.set_footer(text="GGE Assistant - Observability Crash Report")
-
+    embed.set_footer(text="GGE Assistant - Rapport de Crash Automatique")
     try:
-        async with aiohttp.ClientSession() as session:
-            webhook = discord.Webhook.from_url(webhook_url, session=session)
-            await webhook.send(embed=embed, username="GGE Crash Report 🐛")
+        webhook = discord.Webhook.from_url(webhook_url, session=_get_webhook_session())
+        await webhook.send(embed=embed, username="GGE Crash Report 🐛")
     except Exception as e:
-        import logging
-
-        logger = logging.getLogger("GGE_Bot")
         logger.error(f"❌ [Metrics] Échec de l'envoi du webhook d'observabilité : {e}")
 
 
@@ -223,11 +284,25 @@ def record_error(
     params: dict | None = None,
     notified: bool = False,
 ) -> None:
-    if not is_active():
-        return
     try:
         if exception is not None and not traceback_text:
             traceback_text = "".join(traceback.format_exception(type(exception), exception, exception.__traceback__))
+        fingerprint = fingerprint_exception(exception) if exception is not None else ""
+
+        # notified=True: the caller already sends its own, richer crash alert.
+        if exception is not None and not notified:
+            tb_short = traceback_text[-2000:] if len(traceback_text) > 2000 else traceback_text
+            spawn(
+                send_crash_alert(
+                    f"💥 Crash [{source}] : {scope}",
+                    f"**Erreur :** `{type(exception).__name__}: {exception}`\n```python\n{tb_short}\n```",
+                    dedupe_key=f"{source}|{scope}|{fingerprint}",
+                ),
+                name="crash-alert",
+            )
+
+        if not is_active():
+            return
         context = get_command_context()
         _enqueue(
             "errors",
@@ -242,7 +317,7 @@ def record_error(
                 "exc_type": type(exception).__name__ if exception else "",
                 "exc_message": (str(exception) if exception else "")[:1000],
                 "traceback": (traceback_text or "")[:16000],
-                "fingerprint": fingerprint_exception(exception) if exception else "",
+                "fingerprint": fingerprint,
                 "user_id": user_id or (context.user_id if context else 0),
                 "guild_id": guild_id or (context.guild_id if context else 0),
                 "command": command or (context.command if context else ""),
@@ -252,18 +327,6 @@ def record_error(
                 **_base(),
             },
         )
-
-        if exception is not None:
-            tb_short = traceback_text[-2000:] if len(traceback_text) > 2000 else traceback_text
-            titre = f"💥 Crash [{source}] : {scope}"
-            description = f"**Erreur :** `{type(exception).__name__}: {exception}`\n```python\n{tb_short}\n```"
-
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(_send_observability_webhook(titre, description))
-            except RuntimeError:
-                pass
-
     except Exception:
         pass
 

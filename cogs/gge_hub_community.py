@@ -3,6 +3,7 @@ import hashlib
 import logging
 import re
 import traceback
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 import discord
@@ -12,8 +13,8 @@ from discord.ext import commands, tasks
 import observability as obs
 from utils import (
     SERVEURS_DIR,
+    json_transaction,
     load_json_async,
-    save_json_async,
     setup_embed_footer,
     t,
 )
@@ -37,11 +38,13 @@ async def load_hub_config():
     return data
 
 
-async def save_hub_config(data):
-    try:
-        await save_json_async(HUB_CONFIG_FILE, data, ensure_ascii=False)
-    except Exception as e:
-        logger.error(f"❌ [Hub] Erreur écriture fichier config hub : {e}")
+@asynccontextmanager
+async def hub_transaction():
+    """hub_community.json edited under its lock: a purge and the news loop's posted_news cannot overwrite each other."""
+    async with json_transaction(HUB_CONFIG_FILE, {}, "load_hub_config", ensure_ascii=False) as data:
+        data.setdefault("guilds", {})
+        data.setdefault("posted_news", [])
+        yield data
 
 
 class GGEHubCommunityCog(commands.Cog):
@@ -85,16 +88,15 @@ class GGEHubCommunityCog(commands.Cog):
             self._pending_purge_notifications[guild_id_str]["items"][category] = (channel_id, channel_name)
 
             # Purge immédiate dans le fichier JSON sur le disque
-            data = await load_hub_config()
-            if guild_id_str in data.get("guilds", {}):
-                if category in data["guilds"][guild_id_str]:
-                    data["guilds"][guild_id_str][category] = {}
+            async with hub_transaction() as data:
+                if guild_id_str in data.get("guilds", {}):
+                    if category in data["guilds"][guild_id_str]:
+                        data["guilds"][guild_id_str][category] = {}
 
-                if not any(data["guilds"][guild_id_str].get(cat) for cat in ["news", "patchnotes", "alerts"]):
-                    del data["guilds"][guild_id_str]
+                    if not any(data["guilds"][guild_id_str].get(cat) for cat in ["news", "patchnotes", "alerts"]):
+                        del data["guilds"][guild_id_str]
 
-                await save_hub_config(data)
-                logger.info(f"🧹 [Hub] Configuration {category} purgée sur le disque pour le serveur {guild_id_str}.")
+                    logger.info(f"🧹 [Hub] Configuration {category} purgée sur le disque pour le serveur {guild_id_str}.")
         except Exception as e:
             logger.error(f"❌ [Hub] Erreur lors de la purge automatique : {e}")
 
@@ -121,10 +123,8 @@ class GGEHubCommunityCog(commands.Cog):
                         guild = await self.bot.fetch_guild(int(guild_id_str))
                     except discord.NotFound:
                         # Le bot n'est plus sur ce serveur (Unknown Guild 10004) : on purge tout le serveur !
-                        data = await load_hub_config()
-                        if guild_id_str in data.get("guilds", {}):
-                            del data["guilds"][guild_id_str]
-                            await save_hub_config(data)
+                        async with hub_transaction() as data:
+                            data.get("guilds", {}).pop(guild_id_str, None)
                         logger.info(
                             f"🧹 [Hub] Serveur {guild_id_str} introuvable (bot retiré). Entrée supprimée de hub_community.json."
                         )
@@ -784,8 +784,8 @@ class GGEHubCommunityCog(commands.Cog):
                     if art["id"] not in ids_a_garder:
                         posted_news.append(art["id"])
 
-                data["posted_news"] = posted_news[-500:]
-                await save_hub_config(data)
+                async with hub_transaction() as data:
+                    data["posted_news"] = posted_news[-500:]
 
                 articles_a_publier = sorted(derniers_par_type.values(), key=lambda x: x["date_obj"])
             else:
@@ -951,16 +951,14 @@ class GGEHubCommunityCog(commands.Cog):
                 # Envoi groupé des Embeds d'alerte aux propriétaires concernés
                 await self._flush_purge_notifications()
 
-                # Rechargement depuis le disque avant de sauvegarder posted_news pour conserver les purges
-                data = await load_hub_config()
-                data["posted_news"] = list(dict.fromkeys(posted_news))[-500:]
-                await save_hub_config(data)
+                # Under the lock, on the fresh file, so the purges made meanwhile are kept.
+                async with hub_transaction() as data:
+                    data["posted_news"] = list(dict.fromkeys(posted_news))[-500:]
                 logger.info(f"📰 [Hub] {len(articles_a_publier)} actualités envoyées et traduites.")
 
             elif needs_silent_save:
-                data = await load_hub_config()
-                data["posted_news"] = list(dict.fromkeys(posted_news))[-500:]
-                await save_hub_config(data)
+                async with hub_transaction() as data:
+                    data["posted_news"] = list(dict.fromkeys(posted_news))[-500:]
 
         except Exception as e:
             logger.error(f"❌ [Hub] CRASH FATAL : {traceback.format_exc()}")

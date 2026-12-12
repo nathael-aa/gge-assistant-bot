@@ -10,6 +10,7 @@ from utils import (
     PaginationView,
     alliance_autocomplete,
     find_player_in_cache,
+    fmt_net_err,
     get_api_headers,
     get_guild_config,
     get_server_config,
@@ -18,12 +19,12 @@ from utils import (
     load_surveillance_async,
     prompt_vote_if_lucky,
     radar_key,
-    save_surveillance_async,
     setup_embed_footer,
+    surveillance_transaction,
     t,
 )
 
-from .spy import RadarSpyMixin, _fmt_net_err
+from .spy import RadarSpyMixin
 from .views import RadarAllianceSettingsView, RadarSettingsView
 
 logger = logging.getLogger("GGE_Bot")
@@ -133,50 +134,49 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             return await interaction.followup.send(msg_not_found)
 
         p_key = radar_key(serveur, p_id)
-        already_tracking = guild_id in data.get("players", {}).get(p_key, {}).get("guild_abonnes", {})
-        if not already_tracking:
-            count_tracked = sum(
-                1 for p_info in data.get("players", {}).values() if guild_id in p_info.get("guild_abonnes", {})
+        # Checked and written under one lock: two adds at the same time cannot overwrite each other.
+        async with surveillance_transaction() as data:
+            players = data["players"]
+            status = "already" if guild_id in players.get(p_key, {}).get("guild_abonnes", {}) else "added"
+            count_tracked = 0
+            if status == "added":
+                count_tracked = sum(1 for p_info in players.values() if guild_id in p_info.get("guild_abonnes", {}))
+                if count_tracked >= 32:
+                    status = "limit"
+            if status == "added":
+                if p_key not in players:
+                    now_str = discord.utils.utcnow().isoformat().replace("+00:00", "Z")
+                    players[p_key] = {
+                        "name": player,
+                        "last_alliance": now_str,
+                        "last_name": now_str,
+                        "last_pos": now_str,
+                        "last_might": p_might,
+                        "is_protected": False,
+                        "abonnes": {},
+                        "guild_abonnes": {},
+                        "serveur": serveur,
+                    }
+                guild_abonnes = players[p_key].setdefault("guild_abonnes", {})
+                guild_abonnes[guild_id] = {
+                    "raison": reason,
+                    "pseudo": False,
+                    "position": False,
+                    "alliance": False,
+                    "puissance": False,
+                    "colombe": False,
+                }
+
+        if status == "limit":
+            msg_limite = t(
+                langue,
+                "rad_err_srv_limit_player",
+                cnt=count_tracked,
+                defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/32` joueurs).",
             )
-            if count_tracked >= 32:
-                msg_limite = t(
-                    langue,
-                    "rad_err_srv_limit_player",
-                    cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/32` joueurs).",
-                )
-                return await interaction.followup.send(msg_limite)
+            return await interaction.followup.send(msg_limite)
 
-        if p_key not in data.get("players", {}):
-            if "players" not in data:
-                data["players"] = {}
-            now_str = discord.utils.utcnow().isoformat().replace("+00:00", "Z")
-            data["players"][p_key] = {
-                "name": player,
-                "last_alliance": now_str,
-                "last_name": now_str,
-                "last_pos": now_str,
-                "last_might": p_might,
-                "is_protected": False,
-                "abonnes": {},
-                "guild_abonnes": {},
-                "serveur": serveur,
-            }
-
-        if "guild_abonnes" not in data["players"][p_key]:
-            data["players"][p_key]["guild_abonnes"] = {}
-
-        if guild_id not in data["players"][p_key]["guild_abonnes"]:
-            data["players"][p_key]["guild_abonnes"][guild_id] = {
-                "raison": reason,
-                "pseudo": False,
-                "position": False,
-                "alliance": False,
-                "puissance": False,
-                "colombe": False,
-            }
-            await save_surveillance_async(data)
-
+        if status == "added":
             title_str = t(langue, "rad_srv_add_p_title", p=player, defaut=f"{e_bullseye} Cible Serveur : {player}")
             desc_str = t(
                 langue,
@@ -185,7 +185,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             embed = discord.Embed(title=title_str, description=desc_str, color=self.clr_add_joueur)
             view = RadarSettingsView(
-                p_key, guild_id, "guild", player, data["players"][p_key]["guild_abonnes"][guild_id], langue
+                p_key, guild_id, "guild", player, guild_abonnes[guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
             view.last_interaction = interaction
@@ -262,7 +262,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                                     "rank": int(m.get("alliance_rank", 8)),
                                 }
         except Exception as e:
-            logger.warning(f"⚠️ [Radar] Erreur recherche alliance serveurs : {_fmt_net_err(e)}")
+            logger.warning(f"⚠️ [Radar] Erreur recherche alliance serveurs : {fmt_net_err(e)}")
             msg_api_err = t(
                 langue,
                 "rad_err_api_join",
@@ -280,43 +280,42 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             return await interaction.followup.send(msg_not_found)
 
         a_key = radar_key(serveur, a_id)
-        already_tracking = guild_id in data.get("alliances", {}).get(a_key, {}).get("guild_abonnes", {})
-        if not already_tracking:
-            count_tracked = sum(
-                1 for a_info in data.get("alliances", {}).values() if guild_id in a_info.get("guild_abonnes", {})
+        # Checked and written under one lock: two adds at the same time cannot overwrite each other.
+        async with surveillance_transaction() as data:
+            alliances = data["alliances"]
+            status = "already" if guild_id in alliances.get(a_key, {}).get("guild_abonnes", {}) else "added"
+            count_tracked = 0
+            if status == "added":
+                count_tracked = sum(1 for a_info in alliances.values() if guild_id in a_info.get("guild_abonnes", {}))
+                if count_tracked >= 5:
+                    status = "limit"
+            if status == "added":
+                if a_key not in alliances:
+                    alliances[a_key] = {
+                        "name": a_name_real,
+                        "members": members_dict,
+                        "abonnes": {},
+                        "guild_abonnes": {},
+                        "serveur": serveur,
+                    }
+                guild_abonnes = alliances[a_key].setdefault("guild_abonnes", {})
+                guild_abonnes[guild_id] = {
+                    "raison": reason,
+                    "mouvements": False,
+                    "rangs": False,
+                    "infos": False,
+                }
+
+        if status == "limit":
+            msg_limite = t(
+                langue,
+                "rad_err_srv_limit_alli",
+                cnt=count_tracked,
+                defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/5` alliances).",
             )
-            if count_tracked >= 5:
-                msg_limite = t(
-                    langue,
-                    "rad_err_srv_limit_alli",
-                    cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Le serveur surveille déjà le maximum autorisé (`{count_tracked}/5` alliances).",
-                )
-                return await interaction.followup.send(msg_limite)
+            return await interaction.followup.send(msg_limite)
 
-        if a_key not in data.get("alliances", {}):
-            if "alliances" not in data:
-                data["alliances"] = {}
-            data["alliances"][a_key] = {
-                "name": a_name_real,
-                "members": members_dict,
-                "abonnes": {},
-                "guild_abonnes": {},
-                "serveur": serveur,
-            }
-
-        if "guild_abonnes" not in data["alliances"][a_key]:
-            data["alliances"][a_key]["guild_abonnes"] = {}
-
-        if guild_id not in data["alliances"][a_key]["guild_abonnes"]:
-            data["alliances"][a_key]["guild_abonnes"][guild_id] = {
-                "raison": reason,
-                "mouvements": False,
-                "rangs": False,
-                "infos": False,
-            }
-            await save_surveillance_async(data)
-
+        if status == "added":
             title_str = t(
                 langue,
                 "rad_srv_add_a_title",
@@ -330,7 +329,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             embed = discord.Embed(title=title_str, description=desc_str, color=self.clr_add_alliance)
             view = RadarAllianceSettingsView(
-                a_key, guild_id, "guild", a_name_real, data["alliances"][a_key]["guild_abonnes"][guild_id], langue
+                a_key, guild_id, "guild", a_name_real, guild_abonnes[guild_id], langue
             )
             await setup_embed_footer(embed, interaction, langue)
             view.last_interaction = interaction
@@ -359,23 +358,22 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
             return await interaction.followup.send(msg)
 
-        data = await load_surveillance_async()
         guild_id = str(interaction.guild.id)
         cible_trouvee = False
 
-        for pid, info in list(data.get("players", {}).items()):
-            if info["name"].lower() == player.lower() and guild_id in info.get("guild_abonnes", {}):
-                cible_trouvee = True
-                del data["players"][pid]["guild_abonnes"][guild_id]
-                if not data["players"][pid].get("abonnes", {}) and not data["players"][pid].get("guild_abonnes", {}):
-                    del data["players"][pid]
-                break
+        async with surveillance_transaction() as data:
+            for pid, info in list(data.get("players", {}).items()):
+                if info["name"].lower() == player.lower() and guild_id in info.get("guild_abonnes", {}):
+                    cible_trouvee = True
+                    del data["players"][pid]["guild_abonnes"][guild_id]
+                    if not data["players"][pid].get("abonnes", {}) and not data["players"][pid].get("guild_abonnes", {}):
+                        del data["players"][pid]
+                    break
 
         e_check = emo("e_check")
         e_warning = emo("e_warning")
 
         if cible_trouvee:
-            await save_surveillance_async(data)
             msg_succ = t(
                 langue, "rad_srv_rem_p_succ", p=player, defaut=f"{e_check} **{player}** retiré du radar du serveur."
             )
@@ -404,25 +402,24 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             msg = t(langue, "cmd_guild_only", defaut="❌ Cette commande ne peut être utilisée que sur un serveur.")
             return await interaction.followup.send(msg)
 
-        data = await load_surveillance_async()
         guild_id = str(interaction.guild.id)
         cible_trouvee = False
 
-        for aid, info in list(data.get("alliances", {}).items()):
-            if info["name"].lower() == alliance_name.lower() and guild_id in info.get("guild_abonnes", {}):
-                cible_trouvee = True
-                del data["alliances"][aid]["guild_abonnes"][guild_id]
-                if not data["alliances"][aid].get("abonnes", {}) and not data["alliances"][aid].get(
-                    "guild_abonnes", {}
-                ):
-                    del data["alliances"][aid]
-                break
+        async with surveillance_transaction() as data:
+            for aid, info in list(data.get("alliances", {}).items()):
+                if info["name"].lower() == alliance_name.lower() and guild_id in info.get("guild_abonnes", {}):
+                    cible_trouvee = True
+                    del data["alliances"][aid]["guild_abonnes"][guild_id]
+                    if not data["alliances"][aid].get("abonnes", {}) and not data["alliances"][aid].get(
+                        "guild_abonnes", {}
+                    ):
+                        del data["alliances"][aid]
+                    break
 
         e_check = emo("e_check")
         e_warning = emo("e_warning")
 
         if cible_trouvee:
-            await save_surveillance_async(data)
             msg_succ = t(
                 langue,
                 "rad_srv_rem_a_succ",
@@ -549,54 +546,52 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             return await interaction.followup.send(msg)
 
-        data = await load_surveillance_async()
         user_id = str(interaction.user.id)
         now_str = discord.utils.utcnow().isoformat().replace("+00:00", "Z")
 
         p_key = radar_key(serveur, p_id)
-        already_tracking = user_id in data.get("players", {}).get(p_key, {}).get("abonnes", {})
-        if not already_tracking:
-            count_tracked = sum(
-                1 for p_info in data.get("players", {}).values() if user_id in p_info.get("abonnes", {})
+        # Checked and written under one lock: two adds at the same time cannot overwrite each other.
+        async with surveillance_transaction() as data:
+            players = data["players"]
+            status = "already" if user_id in players.get(p_key, {}).get("abonnes", {}) else "added"
+            count_tracked = 0
+            if status == "added":
+                count_tracked = sum(1 for p_info in players.values() if user_id in p_info.get("abonnes", {}))
+                if count_tracked >= 16:
+                    status = "limit"
+            if status == "added":
+                if p_key not in players:
+                    players[p_key] = {
+                        "name": player,
+                        "last_alliance": now_str,
+                        "last_name": now_str,
+                        "last_pos": now_str,
+                        "last_might": p_might,
+                        "peace_disabled_at": None,
+                        "is_protected": False,
+                        "abonnes": {},
+                        "guild_abonnes": {},
+                        "serveur": serveur,
+                    }
+                abonnes = players[p_key].setdefault("abonnes", {})
+                abonnes[user_id] = {
+                    "raison": reason,
+                    "pseudo": False,
+                    "position": False,
+                    "alliance": False,
+                    "puissance": False,
+                    "colombe": False,
+                }
+
+        if status == "limit":
+            msg = t(
+                langue,
+                "rad_err_limit_player",
+                cnt=count_tracked,
+                defaut=f"{e_nocheck} **Limite atteinte** : Suivi maximal `{count_tracked}/16` joueurs.",
             )
-            if count_tracked >= 16:
-                msg = t(
-                    langue,
-                    "rad_err_limit_player",
-                    cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Suivi maximal `{count_tracked}/16` joueurs.",
-                )
-                return await interaction.followup.send(msg)
-
-        if p_key not in data.get("players", {}):
-            if "players" not in data:
-                data["players"] = {}
-            data["players"][p_key] = {
-                "name": player,
-                "last_alliance": now_str,
-                "last_name": now_str,
-                "last_pos": now_str,
-                "last_might": p_might,
-                "peace_disabled_at": None,
-                "is_protected": False,
-                "abonnes": {},
-                "guild_abonnes": {},
-                "serveur": serveur,
-            }
-
-        if "abonnes" not in data["players"][p_key]:
-            data["players"][p_key]["abonnes"] = {}
-
-        if user_id not in data["players"][p_key]["abonnes"]:
-            data["players"][p_key]["abonnes"][user_id] = {
-                "raison": reason,
-                "pseudo": False,
-                "position": False,
-                "alliance": False,
-                "puissance": False,
-                "colombe": False,
-            }
-        else:
+            return await interaction.followup.send(msg)
+        if status == "already":
             msg = t(
                 langue,
                 "rad_err_already_track",
@@ -604,8 +599,6 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 defaut=f"Tu surveilles DÉJÀ **{player}** ! {e_wink}",
             )
             return await interaction.followup.send(msg)
-
-        await save_surveillance_async(data)
 
         embed = discord.Embed(
             title=t(langue, "rad_add_title", j=player, defaut=f"{e_bullseye} Cible verrouillée : {player}"),
@@ -618,7 +611,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             ),
             color=self.clr_add_joueur,
         )
-        view = RadarSettingsView(p_key, user_id, "user", player, data["players"][p_key]["abonnes"][user_id], langue)
+        view = RadarSettingsView(p_key, user_id, "user", player, abonnes[user_id], langue)
         await setup_embed_footer(embed, interaction, langue)
         view.last_interaction = interaction
         await interaction.followup.send(embed=embed, view=view)
@@ -679,7 +672,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                                     "rank": int(m.get("alliance_rank", 8)),
                                 }
         except Exception as e:
-            logger.warning(f"⚠️ [Radar Alli Add] Erreur API MP : {_fmt_net_err(e)}")
+            logger.warning(f"⚠️ [Radar Alli Add] Erreur API MP : {fmt_net_err(e)}")
             msg = t(
                 langue,
                 "rad_err_api_join",
@@ -696,46 +689,44 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             )
             return await interaction.followup.send(msg)
 
-        data = await load_surveillance_async()
         user_id = str(interaction.user.id)
 
         a_key = radar_key(serveur, a_id)
-        already_tracking = user_id in data.get("alliances", {}).get(a_key, {}).get("abonnes", {})
-        if not already_tracking:
-            count_tracked = sum(
-                1 for a_info in data.get("alliances", {}).values() if user_id in a_info.get("abonnes", {})
+        # Checked and written under one lock: two adds at the same time cannot overwrite each other.
+        async with surveillance_transaction() as data:
+            alliances = data["alliances"]
+            status = "already" if user_id in alliances.get(a_key, {}).get("abonnes", {}) else "added"
+            count_tracked = 0
+            if status == "added":
+                count_tracked = sum(1 for a_info in alliances.values() if user_id in a_info.get("abonnes", {}))
+                if count_tracked >= 3:
+                    status = "limit"
+            if status == "added":
+                if a_key not in alliances:
+                    alliances[a_key] = {
+                        "name": a_name_real,
+                        "members": members_dict,
+                        "abonnes": {},
+                        "guild_abonnes": {},
+                        "serveur": serveur,
+                    }
+                abonnes = alliances[a_key].setdefault("abonnes", {})
+                abonnes[user_id] = {
+                    "raison": reason,
+                    "mouvements": False,
+                    "rangs": False,
+                    "infos": False,
+                }
+
+        if status == "limit":
+            msg = t(
+                langue,
+                "rad_err_limit_alli",
+                cnt=count_tracked,
+                defaut=f"{e_nocheck} **Limite atteinte** : Surveillance maximale `{count_tracked}/3` alliances.",
             )
-            if count_tracked >= 3:
-                msg = t(
-                    langue,
-                    "rad_err_limit_alli",
-                    cnt=count_tracked,
-                    defaut=f"{e_nocheck} **Limite atteinte** : Surveillance maximale `{count_tracked}/3` alliances.",
-                )
-                return await interaction.followup.send(msg)
-
-        if a_key not in data.get("alliances", {}):
-            if "alliances" not in data:
-                data["alliances"] = {}
-            data["alliances"][a_key] = {
-                "name": a_name_real,
-                "members": members_dict,
-                "abonnes": {},
-                "guild_abonnes": {},
-                "serveur": serveur,
-            }
-
-        if "abonnes" not in data["alliances"][a_key]:
-            data["alliances"][a_key]["abonnes"] = {}
-
-        if user_id not in data["alliances"][a_key]["abonnes"]:
-            data["alliances"][a_key]["abonnes"][user_id] = {
-                "raison": reason,
-                "mouvements": False,
-                "rangs": False,
-                "infos": False,
-            }
-        else:
+            return await interaction.followup.send(msg)
+        if status == "already":
             msg = t(
                 langue,
                 "rad_err_already_track_alli",
@@ -743,8 +734,6 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
                 defaut=f"Tu surveilles DÉJÀ l'alliance **{a_name_real}** ! {e_wink}",
             )
             return await interaction.followup.send(msg)
-
-        await save_surveillance_async(data)
 
         embed = discord.Embed(
             title=t(
@@ -764,7 +753,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             color=self.clr_add_alliance,
         )
         view = RadarAllianceSettingsView(
-            a_key, user_id, "user", a_name_real, data["alliances"][a_key]["abonnes"][user_id], langue
+            a_key, user_id, "user", a_name_real, abonnes[user_id], langue
         )
         await setup_embed_footer(embed, interaction, langue)
         view.last_interaction = interaction
@@ -782,26 +771,25 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             return
 
         langue, _ = await get_server_config(interaction)
-        data = await load_surveillance_async()
         user_id = str(interaction.user.id)
         cible_trouvee = False
 
-        for pid, info in list(data.get("players", {}).items()):
-            if info["name"].lower() == player.lower():
-                if user_id in info.get("abonnes", {}):
-                    cible_trouvee = True
-                    del data["players"][pid]["abonnes"][user_id]
-                    if not data["players"][pid].get("abonnes", {}) and not data["players"][pid].get(
-                        "guild_abonnes", {}
-                    ):
-                        del data["players"][pid]
-                    break
+        async with surveillance_transaction() as data:
+            for pid, info in list(data.get("players", {}).items()):
+                if info["name"].lower() == player.lower():
+                    if user_id in info.get("abonnes", {}):
+                        cible_trouvee = True
+                        del data["players"][pid]["abonnes"][user_id]
+                        if not data["players"][pid].get("abonnes", {}) and not data["players"][pid].get(
+                            "guild_abonnes", {}
+                        ):
+                            del data["players"][pid]
+                        break
 
         e_check = emo("e_check")
         e_warning = emo("e_warning")
 
         if cible_trouvee:
-            await save_surveillance_async(data)
             msg = t(
                 langue,
                 "rad_rem_succ",
@@ -824,26 +812,25 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
             return
 
         langue, _ = await get_server_config(interaction)
-        data = await load_surveillance_async()
         user_id = str(interaction.user.id)
         cible_trouvee = False
 
-        for aid, info in list(data.get("alliances", {}).items()):
-            if info["name"].lower() == alliance_name.lower():
-                if user_id in info.get("abonnes", {}):
-                    cible_trouvee = True
-                    del data["alliances"][aid]["abonnes"][user_id]
-                    if not data["alliances"][aid].get("abonnes", {}) and not data["alliances"][aid].get(
-                        "guild_abonnes", {}
-                    ):
-                        del data["alliances"][aid]
-                    break
+        async with surveillance_transaction() as data:
+            for aid, info in list(data.get("alliances", {}).items()):
+                if info["name"].lower() == alliance_name.lower():
+                    if user_id in info.get("abonnes", {}):
+                        cible_trouvee = True
+                        del data["alliances"][aid]["abonnes"][user_id]
+                        if not data["alliances"][aid].get("abonnes", {}) and not data["alliances"][aid].get(
+                            "guild_abonnes", {}
+                        ):
+                            del data["alliances"][aid]
+                        break
 
         e_check = emo("e_check")
         e_warning = emo("e_warning")
 
         if cible_trouvee:
-            await save_surveillance_async(data)
             msg = t(
                 langue,
                 "rad_alli_rem_succ",

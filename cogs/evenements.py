@@ -14,6 +14,7 @@ from utils import (
     TRACKER_EVENTS,
     GgeTrackerLinkView,
     PaginationView,
+    _get_api_timestamp,
     add_ggetracker_button,
     alliance_autocomplete,
     build_ggetracker_url,
@@ -31,8 +32,8 @@ from utils import (
     load_rivals_async,
     neutralize,
     prompt_vote_if_lucky,
-    save_pseudos_async,
-    save_rivals_async,
+    pseudos_transaction,
+    rivals_transaction,
     setup_embed_footer,
     t,
 )
@@ -81,44 +82,6 @@ def rival_alert_desc(lg: str, rival: str, score_rival: int, mon_score: int, pour
     }.items():
         desc = desc.replace(jeton, valeur)
     return desc
-
-
-def _get_api_timestamp(*sources):
-    dates_trouvees = []
-
-    def search_ts(obj):
-        if isinstance(obj, dict):
-            for k, v in obj.items():
-                if k in [
-                    "updated_at",
-                    "updatedAt",
-                    "last_update",
-                    "date",
-                    "collected_at",
-                    "last_collected_at",
-                ] and isinstance(v, str):
-                    if len(v) >= 10 and v[4] == "-":
-                        dates_trouvees.append(v)
-            for v in obj.values():
-                if isinstance(v, (dict, list)):
-                    search_ts(v)
-        elif isinstance(obj, list):
-            for item in obj:
-                if isinstance(item, (dict, list)):
-                    search_ts(item)
-
-    for src in sources:
-        if src:
-            search_ts(src)
-
-    if dates_trouvees:
-        try:
-            latest_str = max(dates_trouvees)
-            return datetime.fromisoformat(latest_str.replace("Z", "+00:00"))
-        except Exception:
-            pass
-
-    return discord.utils.utcnow()
 
 
 class EvenementsCog(commands.Cog):
@@ -599,9 +562,8 @@ class EvenementsCog(commands.Cog):
     @app_commands.checks.cooldown(1, 2.0, key=lambda i: i.user.id)
     @app_commands.autocomplete(player=joueur_autocomplete)
     async def link_account(self, interaction: discord.Interaction, player: str):
-        data = await load_pseudos_async()
-        data[str(interaction.user.id)] = player
-        await save_pseudos_async(data)
+        async with pseudos_transaction() as data:
+            data[str(interaction.user.id)] = player
         langue, _ = await get_server_config(interaction)
         msg = t(
             langue,
@@ -633,16 +595,15 @@ class EvenementsCog(commands.Cog):
                 t(langue, "ev_err_need_pseudo", defaut="{e_error} Fais `/link_account` d'abord.")
             )
 
-        data = await load_rivals_async()
-        data[str(interaction.user.id)] = {
-            "event": event_name,
-            "seuil": max(50, min(99, threshold)),
-            "rivaux": [],
-            "last_known_scores": {},
-            "started_at": discord.utils.utcnow().isoformat(),
-            "serveur": serveur,
-        }
-        await save_rivals_async(data)
+        async with rivals_transaction() as data:
+            data[str(interaction.user.id)] = {
+                "event": event_name,
+                "seuil": max(50, min(99, threshold)),
+                "rivaux": [],
+                "last_known_scores": {},
+                "started_at": discord.utils.utcnow().isoformat(),
+                "serveur": serveur,
+            }
 
         event_trad = get_ev_name(event_name, langue)
         await interaction.response.send_message(
@@ -671,16 +632,17 @@ class EvenementsCog(commands.Cog):
             return await interaction.response.send_message(
                 t(langue, "ev_err_dm_only", defaut="{e_error} En privé uniquement."), ephemeral=True
             )
-        data = await load_rivals_async()
         uid = str(interaction.user.id)
-        if uid not in data:
+        async with rivals_transaction() as data:
+            known = uid in data
+            if known:
+                for j in [player1, player2, player3, player4, player5]:
+                    if j and j not in data[uid]["rivaux"] and len(data[uid]["rivaux"]) < 10:
+                        data[uid]["rivaux"].append(j)
+        if not known:
             return await interaction.response.send_message(
                 t(langue, "ev_err_need_rival_start", defaut="{e_error} Fais `/rival start` d'abord.")
             )
-        for j in [player1, player2, player3, player4, player5]:
-            if j and j not in data[uid]["rivaux"] and len(data[uid]["rivaux"]) < 10:
-                data[uid]["rivaux"].append(j)
-        await save_rivals_async(data)
         await interaction.response.send_message(
             t(langue, "ev_rival_added", defaut="{e_icon_search} Rivaux mis à jour !")
         )
@@ -718,10 +680,9 @@ class EvenementsCog(commands.Cog):
     @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
     async def rival_stop(self, interaction: discord.Interaction):
         langue, _ = await get_server_config(interaction)
-        data = await load_rivals_async()
-        if str(interaction.user.id) in data:
-            del data[str(interaction.user.id)]
-            await save_rivals_async(data)
+        async with rivals_transaction() as data:
+            removed = data.pop(str(interaction.user.id), None) is not None
+        if removed:
             await interaction.response.send_message(t(langue, "ev_rival_stopped", defaut="🛑 Radar désactivé."))
         else:
             await interaction.response.send_message(
@@ -889,9 +850,8 @@ class EvenementsCog(commands.Cog):
                 config["last_known_scores"] = last_scores
 
             if changes_detected:
-                # Re-read: a /rival stop, add or start may have landed during the API calls above.
-                fresh = await load_rivals_async()
-                if fresh:
+                # Under the lock: a /rival stop, add or start may have landed during the API calls above.
+                async with rivals_transaction() as fresh:
                     for user_id, config in data.items():
                         fresh_cfg = fresh.get(user_id)
                         if (
@@ -900,7 +860,6 @@ class EvenementsCog(commands.Cog):
                             and "last_known_scores" in config
                         ):
                             fresh_cfg["last_known_scores"] = config["last_known_scores"]
-                    await save_rivals_async(fresh)
 
         except Exception as e:
             logger.error(f"❌ [Evenements] RIVAL TASK CRASH : {e}")
