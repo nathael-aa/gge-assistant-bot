@@ -116,6 +116,7 @@
 │   ├── test_hub_retitled.py
 │   ├── test_interaction_age.py
 │   ├── test_maintenance_alerts.py
+│   ├── test_offers_dead_channel.py
 │   ├── test_radar_filters.py
 │   ├── test_radar_keys.py
 │   ├── test_registry_sync.py
@@ -138,7 +139,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 72 files
+13 directories, 73 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
