@@ -33,3 +33,14 @@ def test_every_slash_command_has_a_help_entry():
     ]
 
     assert missing == [], f"Slash commands without a HELP_CONFIG entry: {sorted(missing)}"
+
+
+def test_every_help_entry_is_a_real_command_listed_once():
+    # A stale or duplicated entry is shown twice (or under a command that no longer exists) in /help.
+    names = [cmd["name"].split(" (")[0].replace("/", "").strip() for cat in HELP_CONFIG.values() for cmd in cat.get("commands", [])]
+
+    duplicated = sorted({name for name in names if names.count(name) > 1})
+    stale = sorted(set(names) - set(_slash_command_names()))
+
+    assert duplicated == [], f"Duplicated HELP_CONFIG entries: {duplicated}"
+    assert stale == [], f"HELP_CONFIG entries that are not slash commands: {stale}"

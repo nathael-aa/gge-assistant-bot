@@ -204,6 +204,7 @@ Live parsing of the GGE-Tracker and Empire APIs for real-time competitive analys
 | `/rank realms` / `league` | Rankings for cross-server events (Outer Realms, Horizon) and Season and League events. |
 | `/rank statistics` / `contests` | Player statistics (Might, Plunder, Achievements) and specific contests (Nobility, Shapeshifters). |
 | `/rank alliance` | Live rankings and statistics for alliances. |
+| `/kingdom league` | Kingdoms League season ranking of your server, for players or alliances. Search a name to find a rank beyond the top 100. |
 | `/woa leaderboard` | Top 100 of the latest Wheel of Affluence. |
 | `/storm leaderboard` | Top 100 looters of Aquamarine. |
 
@@ -215,6 +216,8 @@ In-depth historical and current data for specific entities on the map.
 | `/player profile` / `history` | A player's detailed profile and complete history. |
 | `/player compare` | Comparative analysis and hazard index between players. |
 | `/player dove` | The exact date and time a player's protection ended. |
+| `/player chronicle` | A player's yearly Chronicle, with its recap card. |
+| `/player vicinity` | What moved around a player's castles in the last 7 days. |
 | `/alliance profile` / `might` | Paginated alliance profile and its Power (PP) over time. |
 | `/alliance scanner` | Analyze an enemy roster in real time (Doves, PP, Targets). |
 | `/alliance property` / `description` | All properties of an alliance and the history of its wall description. |
