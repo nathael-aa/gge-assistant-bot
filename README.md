@@ -323,8 +323,9 @@ What is recorded:
 ## 🧪 Development
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt ruff pytest   # .venv\Scripts\ on Windows
+python3.11 -m venv .venv   # Linux with Python 3.11: the only platform the hashed lock installs on
+.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install ruff pytest
 
 ruff check .                            # lint, rules in ruff.toml
 python -m pytest -q                     # unit tests
@@ -333,7 +334,7 @@ python scripts/check_locales.py --sort  # after any change to locales/en.json
 
 - **Translations:** only `locales/en.json` is edited by hand; the other languages come from Crowdin (see [Community Translations](#-community-translations)).
 - **CI** (`.github/workflows/full.yaml`): ruff, locale check, unit tests, `pip-audit`, Dockerfile lint, image build and Trivy scan, then the image is pushed to GHCR. It runs on every push to `main`, on pull requests (without pushing the image) and every night at 03:00.
-- **Dependencies** are pinned in `requirements.txt`; Dependabot proposes updates as pull requests.
+- **Dependencies** are pinned in `requirements.txt`, a complete lock with hashes (736 hashes, generated from `requirements.in`). The Dockerfile installs with `--require-hashes`. The lock is built for Python 3.11 on Linux x86_64, the image and CI target: pip refuses it on Python 3.13 and later, because `audioop-lts` is missing from it. Dependabot proposes updates as pull requests.
 
 ## 🗺️ Architecture Diagram
 
