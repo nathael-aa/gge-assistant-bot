@@ -1586,6 +1586,10 @@ class GGEAssistantBot(commands.Bot):
             elif interaction.guild and str(interaction.guild.id) in (cache_mngr.guilds_config or {}):
                 # Members of a configured Discord server use its language and GGE server (get_server_config).
                 config_ok = True
+            elif cmd_name == "server-setup":
+                # With both options the command brings its own language and server (the admin check still applies).
+                given = {option.get("name") for option in interaction.data.get("options", [])}
+                config_ok = {"language", "server"} <= given
 
             if not config_ok:
                 if interaction.type == discord.InteractionType.application_command:

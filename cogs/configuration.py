@@ -146,6 +146,12 @@ async def stop_modules(guild_id: str, keys) -> list[str]:
     return stopped
 
 
+def server_code(value: str, servers_info: dict) -> str:
+    """Server code of a `server` option: Discord sometimes sends the suggestion's label ("📱 E4K_PL1 (Mobile)")."""
+    upper = value.strip().upper()
+    return next((word for word in upper.split() if word in servers_info), upper)
+
+
 def _ping_role_id(guild, ping) -> int | None:
     if ping == "@everyone":
         return guild.id
@@ -1089,10 +1095,9 @@ class ConfigurationCog(commands.Cog):
             logger.warning(f"❌ [Configuration] Defer failed on /{interaction.command.name}: {e}")
             return
 
-        serveur_upper = server.upper()
-
         config_data = await load_configuration_async()
         servers_info = config_data.get("servers_info", {})
+        serveur_upper = server_code(server, servers_info)
         srv_data = servers_info.get(serveur_upper, {})
 
         is_supported = srv_data.get("enabled", False)
@@ -1188,8 +1193,8 @@ class ConfigurationCog(commands.Cog):
             )
 
         await interaction.response.defer(ephemeral=True)
-        new_server = server.upper() if server else None
         servers_info = (await load_configuration_async()).get("servers_info", {})
+        new_server = server_code(server, servers_info) if server else None
         if new_server:
             if not servers_info.get(new_server, {}).get("enabled", False):
                 langue, _ = await get_server_config(interaction)

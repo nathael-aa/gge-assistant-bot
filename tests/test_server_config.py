@@ -135,3 +135,10 @@ def test_opening_a_saved_module_and_finishing_changes_nothing(store):
     offers.initialize_silent_cache.assert_not_called()
     # Modules that were not chosen are left alone.
     assert store("serveurs/storm_alerts.json")["guilds"][str(GUILD)]["fort_min_level"] == 60
+
+
+def test_the_server_option_accepts_the_suggestion_label_in_any_language():
+    info = {"E4K_PL1": {}, "WORLD2": {}}
+    for sent in ("E4K_PL1", "e4k_pl1", "📱 E4K_PL1 (Mobile)", "💻 WORLD2 (Ordinateur)"):
+        assert config.server_code(sent, info) in info
+    assert config.server_code("nowhere", info) == "NOWHERE"  # still refused, with the text as typed
