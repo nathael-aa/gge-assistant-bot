@@ -11,4 +11,5 @@ updates:
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
-      interval: "monthly"
+      # The base image is pinned by digest: CPython patches only arrive through these PRs.
+      interval: "weekly"

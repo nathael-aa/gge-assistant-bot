@@ -149,7 +149,12 @@ async def sync_and_load_emojis(bot: discord.Client, auto_upload: bool = False) -
         return
 
     hashes = state.get("hashes", {})
-    if auto_upload:
+    # No assets/emojis on a fresh host: load the application's emojis anyway instead of crashing the boot.
+    # local_emoji_files() itself stays strict, so !emojis_prune never reads "no folder" as "no image".
+    has_assets = await asyncio.to_thread(ASSETS_DIR.is_dir)
+    if not has_assets:
+        logger.warning(f"⚠️ [Emojis] {ASSETS_DIR} introuvable : ni upload ni comparaison avec les images locales.")
+    if auto_upload and has_assets:
         await _upload_changes(bot, by_name, hashes)
 
     markup = {name: str(emoji) for name, emoji in by_name.items()}
@@ -161,12 +166,13 @@ async def sync_and_load_emojis(bot: discord.Client, auto_upload: bool = False) -
     except OSError as e:
         logger.warning(f"⚠️ [Emojis] Cache des émojis non sauvegardé : {e}")
 
-    local = {p.stem.lower() for p in await asyncio.to_thread(local_emoji_files)}
-    remote = {name.lower() for name in markup}
-    if missing := sorted(local - remote):
-        logger.warning(f"⚠️ [Emojis] {len(missing)} image(s) absente(s) de l'application : {', '.join(missing)}")
-    if extra := sorted(remote - local):
-        logger.info(
-            f"🧹 [Emojis] {len(extra)} émoji(s) sans image dans assets/emojis (!emojis_prune) : {', '.join(extra)}"
-        )
+    if has_assets:
+        local = {p.stem.lower() for p in await asyncio.to_thread(local_emoji_files)}
+        remote = {name.lower() for name in markup}
+        if missing := sorted(local - remote):
+            logger.warning(f"⚠️ [Emojis] {len(missing)} image(s) absente(s) de l'application : {', '.join(missing)}")
+        if extra := sorted(remote - local):
+            logger.info(
+                f"🧹 [Emojis] {len(extra)} émoji(s) sans image dans assets/emojis (!emojis_prune) : {', '.join(extra)}"
+            )
     logger.info(f"🎨 [Emojis] {len(markup)} émojis d'application synchronisés en mémoire.")

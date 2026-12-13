@@ -65,7 +65,7 @@ def test_refuses_a_tampered_body(bot):
     assert _status(bot, _Request(_signed_headers(now), body=BODY.replace("123", "999"))) == 401
 
 
-def test_a_valid_vote_is_recorded_once_and_its_replay_is_refused(bot, monkeypatch, tmp_path):
+def test_a_valid_vote_is_recorded_once_and_its_resend_is_acknowledged(bot, monkeypatch, tmp_path):
     monkeypatch.setattr(discord_bot, "JOUEURS_DIR", tmp_path)
     monkeypatch.delenv("WEBHOOK_VOTES", raising=False)
 
@@ -74,9 +74,14 @@ def test_a_valid_vote_is_recorded_once_and_its_replay_is_refused(bot, monkeypatc
 
     monkeypatch.setattr(bot, "fetch_user", no_user)
     headers = _signed_headers(int(time.time()))
+    writes = []
+    real_transaction = discord_bot.json_transaction
+    monkeypatch.setattr(discord_bot, "json_transaction", lambda *a, **k: writes.append(1) or real_transaction(*a, **k))
 
     assert _status(bot, _Request(headers)) == 200
-    assert _status(bot, _Request(headers)) == 401
+    # top.gg resends a request it timed out on: acknowledged (200, so it stops retrying) without a second write.
+    assert _status(bot, _Request(headers)) == 200
+    assert len(writes) == 1
 
     votes = json.loads((tmp_path / "votes.json").read_text(encoding="utf-8"))
     assert list(votes) == ["123"]

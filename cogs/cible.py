@@ -20,6 +20,7 @@ from utils import (
     CONFIG_DIR,
     GuardedView,
     alliance_autocomplete,
+    edit_view_message,
     format_num,
     get_api_headers,
     get_server_config,
@@ -696,7 +697,7 @@ class TargetWizard(GuardedView):
             child.disabled = True
         if hasattr(self, "message") and self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 
@@ -1091,7 +1092,7 @@ class CiblePaginationView(GuardedView):
             child.disabled = True
         if hasattr(self, "message") and self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 

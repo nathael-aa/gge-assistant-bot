@@ -68,6 +68,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
 
         self.etags_cache = {}
         self.next_scan = {}
+        self.poll_intervals = {}  # last recommended_interval_seconds per server, reused after a 304
         self._serveur_courant = ""
 
         commands.GroupCog.__init__(self)

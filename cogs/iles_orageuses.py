@@ -21,6 +21,7 @@ from utils import (
     _get_api_timestamp,
     add_ggetracker_button,
     build_ggetracker_url,
+    edit_view_message,
     find_player_in_cache,
     fmt_net_err,
     format_num,
@@ -114,7 +115,7 @@ class RefreshOnlyView(GuardedView):
                 child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 
@@ -135,7 +136,7 @@ class LocalPaginationView(GuardedView):
                 child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 
@@ -224,7 +225,7 @@ class AquamarineSelectView(GuardedView):
                 child.disabled = True
         if hasattr(self, "message") and self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 

@@ -86,6 +86,14 @@ def test_stop_all_keeps_watch_lists_and_is_idempotent(store):
     assert asyncio.run(config.stop_modules(str(GUILD), config.MODULES)) == []
 
 
+def test_stop_all_goes_on_past_an_unreadable_file(store, tmp_path):
+    (tmp_path / "serveurs/calendrier.json").write_text("{not json", encoding="utf-8")
+    failed = []
+    stopped = asyncio.run(config.stop_modules(str(GUILD), config.MODULES, failed))
+    assert failed == ["calendar"] and "calendar" not in stopped and "radar" in stopped
+    assert (tmp_path / "serveurs/calendrier.json").read_text(encoding="utf-8") == "{not json"  # never rewritten
+
+
 def test_storm_modules_follow_the_storm_flag():
     async def run(servers_info):
         return config.ServerSetupWizard(MagicMock(), fake_interaction()[0], "en", "E4K_FR1", servers_info)

@@ -35,6 +35,12 @@ from utils import (
 logger = logging.getLogger("GGE_Bot")
 
 
+def merge_notified(fresh_info: dict, notified: list) -> None:
+    """Union, not overwrite: the loop and a "Relaunch" click may each have notified new targets meanwhile."""
+    known = fresh_info.setdefault("notified", [])
+    known.extend(uid for uid in notified if uid not in known)
+
+
 class FortressActionView(GuardedView):
     def __init__(
         self, cog: "ForteressesCog", user_id: str, cibles: list, joueur: str, serveur: str, langue: str = "fr"
@@ -389,7 +395,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             async with dungeons_transaction() as data:
                 fresh_info = data.get("sessions", {}).get(user_id)
                 if fresh_info and fresh_info.get("end_time") == info.get("end_time"):
-                    fresh_info["notified"] = notified
+                    merge_notified(fresh_info, notified)
                     fresh_info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
 
         if cibles_list:
@@ -871,6 +877,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
             maintenant = discord.utils.utcnow()
             sessions_modifiees = False
             ended_sessions = []
+            scanned = []
             # Maintenance: sessions still end and scan (targets marked notified), only the DMs are dropped
             paused = getattr(self.bot, "maintenance_mode", False)
 
@@ -919,6 +926,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
 
                 freq = info.get("frequence_minutes", 5)
                 info["next_scan"] = (maintenant + timedelta(minutes=freq)).isoformat().replace("+00:00", "Z")
+                scanned.append(user_id)
                 sessions_modifiees = True
 
                 if cibles_list and not paused:
@@ -973,16 +981,23 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                     for user_id, end_time in ended_sessions:
                         if fresh_sessions.get(user_id, {}).get("end_time") == end_time:
                             del fresh_sessions[user_id]
-                    for user_id, info in sessions.items():
+                    # Only the sessions scanned here: the others were not touched and may have changed meanwhile.
+                    for user_id in scanned:
+                        info = sessions[user_id]
                         if fresh_sessions.get(user_id, {}).get("end_time") == info.get("end_time"):
                             fresh_sessions[user_id]["next_scan"] = info.get("next_scan")
-                            fresh_sessions[user_id]["notified"] = info.get("notified", [])
+                            merge_notified(fresh_sessions[user_id], info.get("notified", []))
 
         except Exception as e:
             logger.error(f"❌ [Forts CRASH FATAL] : {traceback.format_exc()}")
             obs.record_error(
                 source="task", scope="dungeon_spy_task", exception=e, cog="forteresses", severity="critical"
             )
+
+    @dungeon_spy_task.before_loop
+    async def before_dungeon_spy(self):
+        # Translations load in on_ready: earlier, every DM of the first run would use the French default text.
+        await self.bot.wait_until_ready()
 
     @app_commands.command(name="history", description="View a player's fortress attack history (up to 365 days)")
     @app_commands.checks.cooldown(1, 2.0, key=lambda i: i.user.id)

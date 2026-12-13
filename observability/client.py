@@ -200,7 +200,10 @@ class ClickHouseClient:
             for table, rows in snapshot.items():
                 for started in range(0, len(rows), self.settings.batch_size):
                     batch = rows[started : started + self.settings.batch_size]
-                    if await self._send_with_retry(table, batch):
+                    if not self._available:
+                        # A batch just failed all its retries: the next ones would each wait through theirs too.
+                        self.rows_dropped_unavailable += len(batch)
+                    elif await self._send_with_retry(table, batch):
                         self.rows_sent += len(batch)
                     else:
                         self.rows_dropped_failed += len(batch)

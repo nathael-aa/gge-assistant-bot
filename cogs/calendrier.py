@@ -21,6 +21,7 @@ from utils import (
     alliance_autocomplete,
     async_json_dump,
     async_json_load,
+    edit_view_message,
     generer_rapport_alliance_embed,
     get_file_lock,
     get_guild_config,
@@ -121,7 +122,7 @@ class CalendarNavView(GuardedView):
             child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except Exception:
                 pass
 
@@ -751,6 +752,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                                                     alliance_nom,
                                                     meta["color"],
                                                     custom_server=serveur_cible,
+                                                    langue=langue,
                                                 )
                                                 if embed_rapport:
                                                     await setup_embed_footer(embed_rapport, None, langue)

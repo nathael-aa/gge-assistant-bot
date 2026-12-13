@@ -15,6 +15,7 @@ from utils import (
     GuardedView,
     _get_api_timestamp,
     build_ggetracker_url,
+    edit_view_message,
     format_num,
     get_api_headers,
     get_server_config,
@@ -121,7 +122,7 @@ class HistoriqueView(GuardedView):
                 child.disabled = True
         if hasattr(self, "message") and self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 

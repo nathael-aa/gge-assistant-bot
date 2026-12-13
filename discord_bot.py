@@ -817,8 +817,9 @@ class GGEAssistantBot(commands.Bot):
 
         signature_header = request.headers.get("x-topgg-signature")
         # Reject before reading the body, and never log the headers: unsigned traffic is the cheap flood on this open port.
+        # Rejections log at debug level only (record_vote keeps the count), so a flood cannot fill the logs.
         if not signature_header:
-            logger.warning("❌ [Webhook] Requête refusée (absence de signature v1).")
+            logger.debug("❌ [Webhook] Requête refusée (absence de signature v1).")
             obs.record_vote(accepted=False, reject_reason="missing_auth", signature_version="none")
             return web.Response(status=401, text="Missing auth")
 
@@ -834,7 +835,7 @@ class GGEAssistantBot(commands.Bot):
             message = f"{parts.get('t')}.{raw_body}".encode()
             expected_sig = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
             if not hmac.compare_digest(expected_sig, parts.get("v1")):
-                logger.warning("❌ [Webhook] Signature v1 invalide.")
+                logger.debug("❌ [Webhook] Signature v1 invalide.")
                 obs.record_vote(accepted=False, reject_reason="bad_signature_v1", signature_version="v1")
                 return web.Response(status=401, text="Signature invalide")
             # Reject replays of an old signed request (t may be in seconds or milliseconds).
@@ -842,12 +843,12 @@ class GGEAssistantBot(commands.Bot):
             if sig_ts > 10**12:
                 sig_ts //= 1000
             if abs(time.time() - sig_ts) > 300:
-                logger.warning("❌ [Webhook] Signature v1 expirée (rejeu ?).")
+                logger.debug("❌ [Webhook] Signature v1 expirée (rejeu ?).")
                 obs.record_vote(accepted=False, reject_reason="stale_signature_v1", signature_version="v1")
                 return web.Response(status=401, text="Signature expirée")
         except Exception as e:
-            logger.error(f"❌ [Webhook] Erreur calcul signature v1 : {e}")
-            obs.record_error(source="webhook", scope="topgg_sig", exception=e, cog="core")
+            # A malformed header is sender input, not a bot error: no traceback nor crash alert per request.
+            logger.debug(f"❌ [Webhook] Erreur calcul signature v1 : {e}")
             obs.record_vote(accepted=False, reject_reason="invalid_signature_format", signature_version="v1")
             return web.Response(status=400, text="Erreur de calcul v1")
 
@@ -891,9 +892,10 @@ class GGEAssistantBot(commands.Bot):
         seen_at = time.monotonic()
         self._seen_vote_sigs = {sig: t for sig, t in self._seen_vote_sigs.items() if seen_at - t <= 300}
         if parts["v1"] in self._seen_vote_sigs:
-            logger.warning("❌ [Webhook] Signature v1 déjà traitée (rejeu).")
+            # 200, not 401: top.gg resends a request it timed out on, and the shield is already granted.
+            logger.info("ℹ️ [Webhook] Signature v1 déjà traitée (renvoi ignoré).")
             obs.record_vote(accepted=False, reject_reason="replayed_signature_v1", signature_version="v1")
-            return web.Response(status=401, text="Signature déjà utilisée")
+            return web.Response(status=200, text="Already processed")
         self._seen_vote_sigs[parts["v1"]] = seen_at
 
         now = datetime.now()
@@ -935,6 +937,11 @@ class GGEAssistantBot(commands.Bot):
                 except Exception as e:
                     logger.warning(f"⚠️ [Webhook] Impossible d'envoyer la notification de vote admin : {e}")
 
+        # Answered at once: a slow DM would make top.gg time out and resend a vote already granted.
+        obs.spawn(self._thank_voter(user_id), name="vote_thanks")
+        return web.Response(status=200, text="OK")
+
+    async def _thank_voter(self, user_id):
         try:
             user = self.get_user(int(user_id)) or await self.fetch_user(int(user_id))
             if user:
@@ -962,9 +969,6 @@ class GGEAssistantBot(commands.Bot):
                 await user.send(embed=embed)
         except Exception as e:
             logger.error(f"❌ [Webhook] Erreur envoi DM remerciement : {e}")
-            pass
-
-        return web.Response(status=200, text="OK")
 
     # ==========================================
     # SYNCHRONISATION VOTES
@@ -1103,6 +1107,7 @@ class GGEAssistantBot(commands.Bot):
                         anciennes_infos, nouveau_servers_info
                     )
 
+                    notices = []  # (channel or user, embed): sent one per second once the catalog is saved
                     for name in nouveau_servers_info:
                         # ==========================================
                         # 🧹 NETTOYAGE DES ABONNEMENTS TEMPÊTES
@@ -1149,7 +1154,7 @@ class GGEAssistantBot(commands.Bot):
                                                 channel = self.get_channel(channel_id) or await self.fetch_channel(
                                                     channel_id
                                                 )
-                                                obs.spawn(channel.send(embed=embed))
+                                                notices.append((channel, embed))
                                             except Exception:
                                                 pass
                             except Exception as e:
@@ -1201,13 +1206,15 @@ class GGEAssistantBot(commands.Bot):
                                                 embed = discord.Embed(
                                                     title=titre, description=desc, color=discord.Color.red()
                                                 )
-                                                obs.spawn(user.send(embed=embed))
+                                                notices.append((user, embed))
                                         except Exception:
                                             pass
                             except Exception as e:
                                 logger.error(f"❌ [XML Sync] Erreur nettoyage forteresses pour {name} : {e}")
 
                     await save_configuration_async({"servers_info": nouveau_servers_info})
+                    if notices:
+                        obs.spawn(self._send_spaced(notices), name="catalog_notices")
 
                     logger.info(
                         f"🔄 [XML Sync] Cache dynamique des serveurs mis à jour avec {len(nouveau_servers_info)} serveurs."
@@ -1285,6 +1292,15 @@ class GGEAssistantBot(commands.Bot):
     # ==========================================
     # WEBHOOK ALERT
     # ==========================================
+    async def _send_spaced(self, notices):
+        """One message per second, like the restart notices: hundreds at once hit 429s and Discord's DM anti-spam."""
+        for target, embed in notices:
+            try:
+                await target.send(embed=embed)
+            except Exception:
+                pass
+            await asyncio.sleep(1)
+
     async def _send_system_alert(
         self, interaction: discord.Interaction, titre: str, description: str, couleur: int = 0xFF0000
     ):
@@ -1516,8 +1532,11 @@ class GGEAssistantBot(commands.Bot):
                         nom_module_propre = required_module.replace("_", " ").title()
                         msg = t(
                             langue,
-                            f"err_unsupported_{required_module}",
-                            defaut=f"⚠️ La commande `/{cmd_name}` nécessite le module **{nom_module_propre}**, qui n'est pas activé sur le serveur **{serveur}**. Pour plus d'informations, rejoins notre serveur de support avec </support:0>.",
+                            "err_unsupported_module",
+                            cmd=cmd_name,
+                            module=nom_module_propre,
+                            server=serveur,
+                            defaut="⚠️ La commande `/{cmd}` nécessite le module **{module}**, qui n'est pas activé sur le serveur **{server}**. Pour plus d'informations, rejoins notre serveur de support avec </support:0>.",
                         )
                         if interaction.response.is_done():
                             await interaction.followup.send(msg, ephemeral=True)

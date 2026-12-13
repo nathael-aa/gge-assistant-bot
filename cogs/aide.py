@@ -13,6 +13,7 @@ from utils import (
     BOT_VERSION,
     GuardedView,
     PaginationView,
+    edit_view_message,
     get_api_headers,
     get_server_config,
     load_configuration_async,
@@ -942,7 +943,7 @@ class HelpView(GuardedView):
             child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 

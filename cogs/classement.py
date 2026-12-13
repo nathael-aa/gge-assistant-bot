@@ -13,6 +13,7 @@ from utils import (
     EVENT_IDS,
     GuardedView,
     alliance_autocomplete,
+    edit_view_message,
     get_server_config,
     joueur_autocomplete,
     load_configuration_async,
@@ -353,7 +354,7 @@ class LiveRankingView(GuardedView):
             item.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except Exception:
                 pass
 

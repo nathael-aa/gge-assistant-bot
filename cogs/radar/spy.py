@@ -295,18 +295,26 @@ class RadarSpyMixin:
                     r_base = await session.get(url_base, headers=req_headers, timeout=12)
                     try:
                         if r_base.status == 304:
+                            # Unchanged: ask again after the interval the API recommended, not on every 20 s tick.
+                            self.next_scan[cache_key_server] = now_ts + self.poll_intervals.get(cache_key_server, 60)
                             continue
 
-                        if r_base.status == 200:
-                            base_data = await r_base.json()
-                            polling = base_data.get("polling", {})
-                            new_etag = polling.get("etag") or r_base.headers.get("ETag")
-                            # Bounded: an absurd upstream value would otherwise park this server's radar until the next restart.
-                            interval = min(max(polling.get("recommended_interval_seconds", 60), 20), 3600)
+                        if r_base.status != 200:
+                            # 429/5xx: back off instead of firing the whole scan (alliances, players, changes) every 20 s.
+                            logger.warning(f"⚠️ [Radar Spy] Check global {serveur} : HTTP {r_base.status}, pause 60 s.")
+                            self.next_scan[cache_key_server] = now_ts + 60
+                            continue
 
-                            if new_etag:
-                                self.etags_cache[cache_key_server] = str(new_etag)
-                            self.next_scan[cache_key_server] = now_ts + interval
+                        base_data = await r_base.json()
+                        polling = base_data.get("polling", {})
+                        new_etag = polling.get("etag") or r_base.headers.get("ETag")
+                        # Bounded: an absurd upstream value would otherwise park this server's radar until the next restart.
+                        interval = min(max(polling.get("recommended_interval_seconds", 60), 20), 3600)
+
+                        if new_etag:
+                            self.etags_cache[cache_key_server] = str(new_etag)
+                        self.poll_intervals[cache_key_server] = interval
+                        self.next_scan[cache_key_server] = now_ts + interval
                     finally:
                         r_base.close()
                 except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:

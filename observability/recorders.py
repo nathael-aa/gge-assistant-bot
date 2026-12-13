@@ -260,7 +260,8 @@ async def send_crash_alert(titre: str, description: str, dedupe_key: str = "") -
     if dedupe_key and not _should_alert(dedupe_key):
         return
 
-    embed = discord.Embed(title=titre, description=description, color=0x8B0000)
+    # Discord limits (256 / 4096): a long exception message (an HTTP error's JSON) would get the alert itself refused.
+    embed = discord.Embed(title=titre[:256], description=description[:4096], color=0x8B0000)
     embed.set_footer(text="GGE Assistant - Rapport de Crash Automatique")
     try:
         webhook = discord.Webhook.from_url(webhook_url, session=_get_webhook_session())

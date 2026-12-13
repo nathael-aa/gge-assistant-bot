@@ -17,6 +17,8 @@ services:
     #user: "root"
     user: "1001:1001"
     mem_limit: 1g
+    # close() drains the alert tasks (5 s) then flushes ClickHouse: the default 10 s ends in a SIGKILL.
+    stop_grace_period: 30s
     healthcheck:
       test:
         [

@@ -41,7 +41,7 @@ for directory in [CONFIG_DIR, JOUEURS_DIR, SERVEURS_DIR, ADMINS_DIR, LOCALES_DIR
 # ⚙️ RECUPERATION .ENV
 # ========================================
 
-MON_ID_DISCORD = int(os.getenv("MON_ID_DISCORD", 0))
+MON_ID_DISCORD = int(os.getenv("MON_ID_DISCORD") or 0)  # `or`: a line "MON_ID_DISCORD=" gives "" and int("") crashes
 TOKEN = os.getenv("DISCORD_TOKEN")
 TOPGG_TOKEN = os.getenv("TOPGG_TOKEN")
 
@@ -81,9 +81,18 @@ def clear_config_cache():
 # ========================================
 
 
+_config_retry_after = 0.0  # set when users.json / serveurs.json was unreadable: their {} stand-in expires then
+
+
 async def get_server_config(interaction: discord.Interaction):
+    global _config_retry_after
     default_lang = "fr"
     default_server = "E4K_FR1"
+
+    if _config_retry_after and time.monotonic() >= _config_retry_after:
+        # A read failed: read the files again (every 30 s, not per interaction) instead of keeping {} until a /setup.
+        _config_retry_after = 0.0
+        cache_mngr.users_config = cache_mngr.guilds_config = None
 
     if cache_mngr.users_config is None:
         path_users = CONFIG_DIR / "users.json"
@@ -99,6 +108,7 @@ async def get_server_config(interaction: discord.Interaction):
                 logger.error(f"❌ [Utils] Erreur lors du chargement de users.json : {e}")
                 obs.record_error(source="utils", scope="load_users_config", exception=e, cog="utils")
                 cache_mngr.users_config = {}
+                _config_retry_after = time.monotonic() + 30
         else:
             cache_mngr.users_config = {}
 
@@ -123,6 +133,7 @@ async def get_server_config(interaction: discord.Interaction):
                     logger.error(f"❌ [Utils] Erreur lors du chargement de serveurs.json : {e}")
                     obs.record_error(source="utils", scope="load_guilds_config", exception=e, cog="utils")
                     cache_mngr.guilds_config = {}
+                    _config_retry_after = time.monotonic() + 30
             else:
                 cache_mngr.guilds_config = {}
 
@@ -348,6 +359,18 @@ class GuardedView(discord.ui.View):
         )
 
 
+async def edit_view_message(message, view) -> None:
+    """Grey out an expired view. A followup's own edit() uses the interaction token, dead after 15 min while the
+    views live up to 1 h: then edit with the bot token (fails quietly on an ephemeral message)."""
+    try:
+        await message.edit(view=view)
+    except discord.HTTPException:
+        try:
+            await message.channel.get_partial_message(message.id).edit(view=view)
+        except (discord.HTTPException, AttributeError):
+            pass
+
+
 # ========================================
 # CLASSE PAGINATION
 # ========================================
@@ -378,7 +401,7 @@ class PaginationView(GuardedView):
 
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
             except Exception as e:
@@ -427,7 +450,7 @@ class RefreshOnlyView(GuardedView):
             child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await edit_view_message(self.message, self)
             except discord.HTTPException:
                 pass
 
@@ -793,13 +816,14 @@ def _build_safe_choices(items: list, current: str, limit: int = 25) -> list[app_
 async def joueur_autocomplete(interaction: discord.Interaction, current: str):
     _, serveur = await get_server_config(interaction)
     joueurs = await get_autocomplete_list(serveur, "players")
-    return _build_safe_choices(joueurs, current)
+    # In a thread: scanning every name when nothing matches held the event loop ~0.1 s per keystroke.
+    return await asyncio.to_thread(_build_safe_choices, joueurs, current)
 
 
 async def alliance_autocomplete(interaction: discord.Interaction, current: str):
     _, serveur = await get_server_config(interaction)
     alliances = await get_autocomplete_list(serveur, "alliances")
-    return _build_safe_choices(alliances, current)
+    return await asyncio.to_thread(_build_safe_choices, alliances, current)
 
 
 async def event_autocomplete(interaction: discord.Interaction, current: str):
@@ -844,11 +868,11 @@ async def generer_rapport_alliance_embed(
     clr_alliance=0x3498DB,
     interaction: discord.Interaction = None,
     custom_server: str = None,
+    langue: str = "fr",  # the guild's language for the calendar's end reports, which have no interaction
 ):
     headers = await get_api_headers(interaction=interaction, custom_server=custom_server)
     safe_alliance = urllib.parse.quote(alliance_name, safe="")
 
-    langue = "fr"
     serveur_cible = custom_server or "E4K_FR1"
 
     if interaction:
@@ -1403,6 +1427,9 @@ def write_text_atomic(path, payload: str):
     tmp = f"{path}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(payload)
+        f.flush()
+        # On disk before the swap: after a power cut the NAS could otherwise keep the new name with empty content.
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 

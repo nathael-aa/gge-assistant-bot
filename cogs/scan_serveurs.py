@@ -347,11 +347,18 @@ class ScanServeursCog(commands.Cog):
             total_serveurs = len(servers_to_scan)
 
             for index_actuel, srv in enumerate(servers_to_scan, start=1):
-                result = await self.scan_server(self.bot.session, srv, index_actuel, total_serveurs)
+                try:
+                    result = await self.scan_server(self.bot.session, srv, index_actuel, total_serveurs)
 
-                if result:
-                    players, duration = result
-                    await asyncio.to_thread(self.save_results, players, duration, srv)
+                    if result:
+                        players, duration = result
+                        await asyncio.to_thread(self.save_results, players, duration, srv)
+                except Exception as e:
+                    # One server's failure (full disk, unexpected field) must not leave the others stale for 6 h.
+                    logger.error(f"❌ [Scanner] Échec du scan de {srv} : {e}\n{traceback.format_exc()}")
+                    obs.record_error(
+                        source="task", scope="daily_scan_server", exception=e, cog="scan_server", gge_server=srv
+                    )
 
                 await asyncio.sleep(1)
 

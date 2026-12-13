@@ -11,6 +11,7 @@ import observability as obs
 from utils import (
     BASE_DATA_PATH,
     CONFIG_DIR,
+    SUPPORTED_LANGS,
     GuardedView,
     async_json_dump,
     async_json_load,
@@ -25,6 +26,10 @@ from utils import (
 )
 
 logger = logging.getLogger("GGE_Bot")
+
+# Built from SUPPORTED_LANGS: a language added there shows up in /setup and /server-setup (by its code until labelled).
+LANG_LABELS = {"fr": "🇫🇷 Français", "en": "🇬🇧 English", "de": "🇩🇪 Deutsch", "cs": "🇨🇿 Čeština"}
+LANG_CHOICES = [app_commands.Choice(name=LANG_LABELS.get(code, code), value=code) for code in SUPPORTED_LANGS]
 
 # ===========================================
 # 🛒 OFFERS CATEGORIES (Pour le Wizard)
@@ -126,23 +131,31 @@ def module_store(key: str):
     }[key]
 
 
-async def stop_modules(guild_id: str, keys) -> list[str]:
-    """Removes the alerts of these modules and returns those that were configured. Watch lists are kept."""
+async def stop_modules(guild_id: str, keys, failed: list | None = None) -> list[str]:
+    """Removes the alerts of these modules and returns those that were configured. Watch lists are kept.
+    A module whose file cannot be read or written goes to `failed` and the others are still stopped."""
     stopped = []
     for key in keys:
         path, section, drop, keep = module_store(key)
-        async with get_file_lock(path):
-            if not path.exists():
-                continue
-            data = await async_json_load(path)  # raises when unreadable: never rewrite the file then
-            entry = data.get(section, {}).get(guild_id)
-            if not entry or not entry.get(drop[0]):
-                continue
-            for name in drop:
-                entry.pop(name, None)
-            if not any(entry.get(name) for name in keep):
-                del data[section][guild_id]
-            await async_json_dump(path, data, indent=4)
+        try:
+            async with get_file_lock(path):
+                if not path.exists():
+                    continue
+                data = await async_json_load(path)  # raises when unreadable: never rewrite the file then
+                entry = data.get(section, {}).get(guild_id)
+                if not entry or not entry.get(drop[0]):
+                    continue
+                for name in drop:
+                    entry.pop(name, None)
+                if not any(entry.get(name) for name in keep):
+                    del data[section][guild_id]
+                await async_json_dump(path, data, indent=4)
+        except Exception as e:
+            logger.error(f"❌ [Configuration] /server-stop {key} : {path.name} illisible ou non écrit : {e}")
+            obs.record_error(source="command", scope="server_stop", exception=e, cog="configuration")
+            if failed is not None:
+                failed.append(key)
+            continue
         stopped.append(key)
     return stopped
 
@@ -736,6 +749,7 @@ class ServerSetupWizard(GuardedView):
         guild_id = str(self.guild.id)
         os.makedirs(self.servers_dir, exist_ok=True)
         recap = []
+        failed = []  # modules whose file could not be read or written: the admin must know
         lbl_disabled = t(self.lang, "wizard_recap_disabled", defaut="Disabled")
 
         # 1. Hub / News / Patchnotes / Alerts (hub_community.json)
@@ -793,6 +807,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde hub_community.json : {e}")
+            failed.append("Hub / News / Patchnotes")
 
         # 2. Calendar (calendrier.json)
         cal_file = self.servers_dir / "calendrier.json"
@@ -830,6 +845,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde calendrier.json : {e}")
+            failed.append("Calendar")
 
         # 3 & 4. Storm Isle & Forts (storm_alerts.json)
         storm_file = self.servers_dir / "storm_alerts.json"
@@ -883,6 +899,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde storm_alerts.json : {e}")
+            failed.append("Storm Isles / Forts")
 
         # 5. Radar (/joueurs/surveillance.json)
         radar_dir = self.servers_dir.parent / "joueurs"
@@ -923,6 +940,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde surveillance.json : {e}")
+            failed.append("Radar")
 
         # 6. Offers / Shop (offers_alerts.json)
         alerts_file = self.servers_dir / "offers_alerts.json"
@@ -962,14 +980,27 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde offers_alerts.json : {e}")
+            failed.append("Shop Offers")
 
         if not recap:
             recap.append(t(self.lang, "wizard_recap_none", defaut="*No channels were modified.*"))
 
+        if failed:
+            recap.append(
+                t(
+                    self.lang,
+                    "wizard_recap_failed",
+                    modules=", ".join(failed),
+                    defaut="⚠️ **Not saved:** {modules}. Please run </server-setup:0> again in a moment.",
+                )
+            )
+
         embed = discord.Embed(
-            title=t(self.lang, "wizard_done_title", defaut="✅ Server Configuration Saved"),
+            title=t(self.lang, "wizard_done_partial_title", defaut="⚠️ Server Configuration Partly Saved")
+            if failed
+            else t(self.lang, "wizard_done_title", defaut="✅ Server Configuration Saved"),
             description="\n".join(recap),
-            color=discord.Color.green(),
+            color=discord.Color.orange() if failed else discord.Color.green(),
         )
         embed.set_footer(
             text=t(self.lang, "wizard_done_footer", defaut="GGE Assistant • Settings Updated"),
@@ -1056,14 +1087,7 @@ class ConfigurationCog(commands.Cog):
 
     @app_commands.command(name="setup", description="Configure your language and your primary GGE server.")
     @app_commands.describe(language="Your primary language", server="Your Goodgame Empire server")
-    @app_commands.choices(
-        language=[
-            app_commands.Choice(name="🇫🇷 Français", value="fr"),
-            app_commands.Choice(name="🇬🇧 English", value="en"),
-            app_commands.Choice(name="🇩🇪 Deutsch", value="de"),
-            app_commands.Choice(name="🇨🇿 Čeština", value="cs"),
-        ]
-    )
+    @app_commands.choices(language=LANG_CHOICES)
     @app_commands.autocomplete(server=server_autocomplete)
     async def c_setup(self, interaction: discord.Interaction, language: app_commands.Choice[str], server: str):
         try:
@@ -1148,14 +1172,7 @@ class ConfigurationCog(commands.Cog):
         language="Language of this Discord server's alerts (kept from the first setup if empty)",
         server="GGE server followed by this Discord server (kept from the first setup if empty)",
     )
-    @app_commands.choices(
-        language=[
-            app_commands.Choice(name="🇫🇷 Français", value="fr"),
-            app_commands.Choice(name="🇬🇧 English", value="en"),
-            app_commands.Choice(name="🇩🇪 Deutsch", value="de"),
-            app_commands.Choice(name="🇨🇿 Čeština", value="cs"),
-        ]
-    )
+    @app_commands.choices(language=LANG_CHOICES)
     @app_commands.autocomplete(server=server_autocomplete)
     async def server_setup(
         self,
@@ -1211,7 +1228,8 @@ class ConfigurationCog(commands.Cog):
         # No server capability check on purpose: stopping must work even after a module disappears.
         langue, gge_server = await get_guild_config(interaction, pin=False)
         keys = MODULES if module.value == "all" else [module.value]
-        stopped = await stop_modules(str(interaction.guild.id), keys)
+        failed = []
+        stopped = await stop_modules(str(interaction.guild.id), keys, failed)
 
         for key in stopped:
             obs.record_guild_event(
@@ -1221,9 +1239,19 @@ class ConfigurationCog(commands.Cog):
         if stopped:
             names = "\n".join("• " + t(langue, f"wizard_{key}_title", defaut=MODULES[key]) for key in stopped)
             msg = t(langue, "server_stop_done", modules=names, defaut="{e_check} Alerts stopped:\n{modules}")
-        else:
+        elif not failed:
             msg = t(langue, "server_stop_none", defaut="{e_warning} Nothing to stop: these alerts were not configured.")
-        await interaction.followup.send(msg, ephemeral=True)
+        else:
+            msg = ""
+        if failed:
+            names = ", ".join(t(langue, f"wizard_{key}_title", defaut=MODULES[key]) for key in failed)
+            msg += "\n" + t(
+                langue,
+                "server_stop_failed",
+                modules=names,
+                defaut="{e_warning} Could not be stopped right now, please try again in a moment: {modules}",
+            )
+        await interaction.followup.send(msg.strip(), ephemeral=True)
 
 
 async def setup(bot):

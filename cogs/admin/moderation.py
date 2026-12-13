@@ -370,6 +370,8 @@ class AdminModeration(commands.Cog):
             if self._vigi_cache is None or self._vigi_cache[0] != mtime_ns:
                 self._vigi_cache = (mtime_ns, await async_json_load(vigi_file))
             cibles = self._vigi_cache[1]
+            if isinstance(cibles, dict):  # {"cibles": [...]}, the other format !vigi_add accepts
+                cibles = cibles.get("cibles", [])
         except Exception as e:
             logger.error(f"❌ [AdminModeration] Erreur de lecture de vigilance.json dans listener : {e}")
             obs.record_error(source="background", scope="vigilance_load", exception=e, cog="admin")
@@ -434,7 +436,8 @@ class AdminModeration(commands.Cog):
         )
         embed.add_field(name="📅 Date & Heure", value=f"<t:{timestamp_discord}:f>", inline=True)
         embed.add_field(name="🎯 Compte surveillé", value=f"`{match_trouve}`", inline=False)
-        embed.add_field(name="💻 Commande", value=f"`/{cmd_name} {opts_str}`", inline=False)
+        # A field holds 1024 characters: a long text option would get the whole alert refused (400).
+        embed.add_field(name="💻 Commande", value=f"`/{cmd_name} {opts_str[:980]}`", inline=False)
 
         try:
             # Shared bot session: a new ClientSession per alert was never reused nor pooled.
