@@ -1423,7 +1423,7 @@ class GGEAssistantBot(commands.Bot):
 
         cmd_name = interaction.command.name if interaction.command else "Inconnue"
         serveur = (
-            (interaction.guild.name or f"Serveur Externe ({interaction.guild.id})")
+            (interaction.guild.name or f"Server ID {interaction.guild.id}")
             if interaction.guild
             else "Message Privé"
         )
@@ -1581,7 +1581,7 @@ class GGEAssistantBot(commands.Bot):
         try:
             if interaction.type == discord.InteractionType.application_command:
                 lieu = (
-                    (interaction.guild.name or f"Serveur Externe ({interaction.guild.id})")
+                    (interaction.guild.name or f"Server ID {interaction.guild.id}")
                     if interaction.guild
                     else "Message Privé"
                 )
@@ -1592,8 +1592,9 @@ class GGEAssistantBot(commands.Bot):
                         if opt.get("type") in (1, 2):
                             extract_options(opt.get("options", []))
                         elif "value" in opt:
-                            # Option names only: values are free text (reasons, player names) and stay out of the log file.
-                            params.append(str(opt.get("name")))
+                            # One line, 100 chars max: free text can neither forge log lines nor flood the file.
+                            value = " ".join(str(opt["value"]).split())[:100]
+                            params.append(f"{opt.get('name')}: {value}")
 
                 extract_options(interaction.data.get("options", []))
                 options_txt = f" | ⚙️ [{', '.join(params)}]" if params else ""
