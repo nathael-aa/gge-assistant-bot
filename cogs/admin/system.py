@@ -46,7 +46,7 @@ class AdminSystem(commands.Cog):
                 defaut=f"✅ L'arbre a été synchronisé avec succès ! ({len(synced)} commandes disponibles)",
             )
             await msg.edit(content=msg_success)
-            logger.info(f"🔄 [AdminSystem] Commandes slash synchronisées par {ctx.author.name}")
+            logger.info(f"🔄 [AdminSystem] Commandes slash synchronisées par {ctx.author.id}")
         except Exception as e:
             logger.error(f"❌ [AdminSystem] Erreur lors de la synchronisation : {e}")
             msg_err = t(self.admin_lang, "admin_sync_error", error=str(e), defaut=f"❌ Erreur : {e}")
@@ -161,7 +161,7 @@ class AdminSystem(commands.Cog):
             defaut="🔄 **Redémarrage en cours...** Le bot se déconnecte et devrait revenir dans quelques secondes.",
         )
         await ctx.send(msg)
-        logger.warning(f"🔄 [AdminSystem] Redémarrage forcé déclenché par l'administrateur ({ctx.author.name})")
+        logger.warning(f"🔄 [AdminSystem] Redémarrage forcé déclenché par l'administrateur ({ctx.author.id})")
 
         try:
             await self.bot.close()
@@ -214,7 +214,7 @@ class AdminSystem(commands.Cog):
             fichier_virtuel = io.BytesIO(json_str.encode("utf-8"))
             fichier_discord = discord.File(fp=fichier_virtuel, filename="commands.json")
 
-            logger.info(f"📄 [JSON] Commandes exportées manuellement par {ctx.author.name}.")
+            logger.info(f"📄 [JSON] Commandes exportées manuellement par {ctx.author.id}.")
             await msg.edit(content="✅ **Export réussi !** Voici l'arborescence des commandes :")
             await ctx.send(file=fichier_discord)
 
@@ -347,7 +347,7 @@ class AdminSystem(commands.Cog):
                 defaut=f"📜 **Extraction réussie.** Voici les journaux système du **{target_date}** :",
             )
             await ctx.send(content=msg, file=fichier_discord)
-            logger.info(f"📤 [AdminSystem] Export des logs ({target_date}) envoyé à {ctx.author.name}.")
+            logger.info(f"📤 [AdminSystem] Export des logs ({target_date}) envoyé à {ctx.author.id}.")
         except Exception as e:
             logger.error(f"❌ [AdminSystem] Erreur lors de la lecture des logs : {e}")
             msg = t(
@@ -459,7 +459,7 @@ class AdminSystem(commands.Cog):
         if cible == "ALL":
             await ctx.send("⏳ **Lancement manuel du scanner GLOBAL...** (Tous les serveurs)")
             try:
-                logger.info(f"🚀 [AdminSystem] Lancement manuel du ServerScanner GLOBAL par {ctx.author.name}")
+                logger.info(f"🚀 [AdminSystem] Lancement manuel du ServerScanner GLOBAL par {ctx.author.id}")
                 await scan_server.daily_scan.coro(scan_server)
                 await ctx.send("✅ **Scan global terminé avec succès !**")
             except Exception as e:
@@ -469,7 +469,7 @@ class AdminSystem(commands.Cog):
         else:
             await ctx.send(f"⏳ **Lancement du scanner ciblé sur le serveur : `{cible}`...**")
             try:
-                logger.info(f"🚀 [AdminSystem] Lancement manuel du ServerScanner ({cible}) par {ctx.author.name}")
+                logger.info(f"🚀 [AdminSystem] Lancement manuel du ServerScanner ({cible}) par {ctx.author.id}")
                 if hasattr(scan_server, "scan_specific_server"):
                     reussite = await scan_server.scan_specific_server(cible)
                     if reussite:
@@ -593,7 +593,7 @@ class AdminSystem(commands.Cog):
                 user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
                 await user.send(embed=embed)
                 succes += 1
-                print(f"✅ MP envoyé à {user.name} ({langue})")
+                print(f"✅ MP envoyé à {user_id} ({langue})")
             except discord.Forbidden:
                 echecs += 1
                 print(f"❌ MP bloqué par l'utilisateur {user_id_str}")

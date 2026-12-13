@@ -106,7 +106,7 @@ class FortressActionView(GuardedView):
         self._is_processing = True
         self._last_verify_ts = now
         try:
-            logger.info(f"🔎 [Forts] {interaction.user.name} a cliqué sur 'Vérifier' pour {self.joueur}.")
+            logger.info(f"🔎 [Forts] {interaction.user.id} a cliqué sur 'Vérifier' pour {self.joueur}.")
             await interaction.response.defer(thinking=True, ephemeral=False)
             if not self.message:
                 self.message = interaction.message
@@ -127,7 +127,7 @@ class FortressActionView(GuardedView):
         self.cog._last_user_relaunch[self.user_id] = now
         self.btn_relaunch.disabled = True
         try:
-            logger.info(f"🔄 [Forts] {interaction.user.name} a cliqué sur 'Relancer' pour {self.joueur}.")
+            logger.info(f"🔄 [Forts] {interaction.user.id} a cliqué sur 'Relancer' pour {self.joueur}.")
             await interaction.response.defer(thinking=True, ephemeral=False)
             if not self.message:
                 self.message = interaction.message
@@ -805,7 +805,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         await setup_embed_footer(embed_conf, interaction, langue)
         await interaction.followup.send(embed=embed_conf, view=GgeTrackerLinkView(tracker_url), ephemeral=False)
 
-        logger.info(f"🟢 [Forts] {interaction.user.name} a démarré un scan radar pour {nom_joueur}.")
+        logger.info(f"🟢 [Forts] {interaction.user.id} a démarré un scan radar pour {nom_joueur}.")
 
         if cibles_list:
             view = FortressActionView(self, user_id, cibles_list, nom_joueur, serveur, langue)
@@ -845,7 +845,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
         async with dungeons_transaction() as data:
             session_info = data.get("sessions", {}).pop(user_id, None)
         if session_info is not None:
-            logger.info(f"🛑 [Forts] {interaction.user.name} a stoppé son scan radar.")
+            logger.info(f"🛑 [Forts] {interaction.user.id} a stoppé son scan radar.")
 
             if interaction.guild:
                 obs.record_guild_event(
@@ -901,7 +901,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                                 session_info, langue, stopped_manually=False
                             )
                             await user.send(embed=embed_recap, view=GgeTrackerLinkView(tracker_url))
-                            logger.info(f"🏁 [Forts] Session terminée naturellement pour {user.name}.")
+                            logger.info(f"🏁 [Forts] Session terminée naturellement pour {user_id}.")
                         except Exception:
                             pass
                         continue
@@ -935,7 +935,7 @@ class ForteressesCog(commands.GroupCog, group_name="fortress", group_description
                         user = self.bot.get_user(int(user_id)) or await self.bot.fetch_user(int(user_id))
                         view = FortressActionView(self, user_id, cibles_list, joueur, serveur, langue)
                         logger.info(
-                            f"📤 [Forts] Envoi automatique de nouvelles cibles à {user.name} ({user_id}) pour {joueur}."
+                            f"📤 [Forts] Envoi automatique de nouvelles cibles à {user_id} pour {joueur}."
                         )
                         view.message = await user.send(embed=embed_cibles, view=view)
 

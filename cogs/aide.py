@@ -997,7 +997,7 @@ class AideCog(commands.Cog):
 
         langue, serveur = await get_server_config(interaction)
 
-        logger.info(f"📡 [Statut] Demande de diagnostic par {interaction.user.name} sur {serveur}")
+        logger.info(f"📡 [Statut] Demande de diagnostic par {interaction.user.id} sur {serveur}")
         embed = discord.Embed(
             title=t(langue, "statut_title", serveur=serveur, defaut=f"📡 Diagnostic et Santé du Système - {serveur}"),
             color=self.clr_statut,
