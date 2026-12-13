@@ -1,5 +1,5 @@
 # Digest épinglé (index multi-architecture) : Dependabot (ecosystem docker) propose les mises à jour
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # === CORRECTION DES VULNÉRABILITÉS TRIVY ===
 # La CI passe la date du jour : sans elle, le cache rejouait un vieil upgrade (OpenSSL 3.5.9 alors que la 3.5.10 corrigeait 2 CVE).
