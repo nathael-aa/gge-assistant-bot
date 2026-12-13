@@ -19,6 +19,8 @@
 **/__pycache__/
 **/*.py[cod]
 **/*.tmp
+# Base Trivy écrite par la CI dans le workspace : elle a gonflé l'image de 1,9 Go
+.cache/
 
 # Environnement de dev local
 .venv/
