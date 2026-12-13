@@ -32,13 +32,18 @@ jobs:
         env:
           HEALTH_URL: ${{ secrets.BOT_HEALTH_URL }}
           WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$HEALTH_URL" ] || [ -z "$WEBHOOK_URL" ]; then
             echo "::warning::BOT_HEALTH_URL ou DISCORD_CI_WEBHOOK non configuré, sonde ignorée."
             exit 0
           fi
 
-          before=$(cat probe-state 2>/dev/null || echo up)
+          # probe-state: "<up|down> <epoch the state began>", the epoch empty when unknown.
+          before=up
+          since=
+          if [ -f probe-state ]; then read -r before since < probe-state; fi
+          now=$(date +%s)
           # Three tries a minute apart: a gateway reconnect answers 503 for a few seconds, which is no outage.
           state=down
           for try in 1 2 3; do
@@ -49,17 +54,62 @@ jobs:
           echo "Avant : $before, maintenant : $state (HTTP $code)"
 
           if [ "$state" != "$before" ]; then
-            if [ "$state" = up ]; then
-              msg="🟢 **GGE Assistant** est de nouveau joignable depuis Internet : les votes Top.gg passent."
-            elif [ "$code" = 000 ]; then
-              msg="🔴 **GGE Assistant** est injoignable depuis Internet : le port public ne répond pas (pare-feu du VPS, VPS ou conteneur arrêté). Les votes Top.gg sont perdus tant que ça dure."
-            else
-              msg="🔴 **GGE Assistant** répond HTTP $code depuis Internet : le bot n'est pas connecté à Discord."
-            fi
+            payload=$(STATE=$state CODE=$code SINCE=$since NOW=$now python3 - <<'PY'
+          import datetime, json, os
+
+          state, code, since, now = os.environ["STATE"], os.environ["CODE"], os.environ["SINCE"], int(os.environ["NOW"])
+
+
+          def field(name, value, inline=True):
+              return {"name": name, "value": value, "inline": inline}
+
+
+          if state == "up":
+              color, title = 0x2ECC71, "🟢 GGE Assistant est de nouveau joignable"
+              desc = "Le port public répond à nouveau : les votes Top.gg passent."
+              fields = [field("📡 Réponse", "`HTTP 200`")]
+              if since:
+                  d = now - int(since)
+                  days, hours, mins = d // 86400, d % 86400 // 3600, d % 3600 // 60
+                  duration = f"{days} j {hours} h" if days else f"{hours} h {mins} min" if hours else f"{mins} min"
+                  fields += [field("⏱️ Durée de la panne", duration), field("🔻 Détectée", f"<t:{since}:f>")]
+          elif code == "000":
+              color, title = 0xE74C3C, "🔴 GGE Assistant est injoignable depuis Internet"
+              desc = "Le port public ne répond pas. Les votes Top.gg sont perdus tant que ça dure."
+              fields = [
+                  field("📡 Réponse", "`timeout`"),
+                  field("🔁 Tentatives", "3 en 2 min"),
+                  field("🛠️ À vérifier", "Pare-feu et proxy du VPS, puis `docker compose ps`", inline=False),
+              ]
+          else:
+              color, title = 0xE67E22, f"🟠 GGE Assistant répond HTTP {code}"
+              desc = "Le port public répond, mais le bot n'est pas connecté à Discord."
+              fields = [
+                  field("📡 Réponse", f"`HTTP {code}`"),
+                  field("🔁 Tentatives", "3 en 2 min"),
+                  field("🛠️ À vérifier", "`docker compose logs` sur le VPS", inline=False),
+              ]
+
+          print(json.dumps({
+              "username": "GitHub",
+              "avatar_url": "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",
+              "embeds": [{
+                  "title": title,
+                  "url": os.environ["RUN_URL"],
+                  "description": desc,
+                  "color": color,
+                  "fields": fields,
+                  "footer": {"text": "Sonde externe · toutes les 15 min"},
+                  "timestamp": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
+              }],
+          }))
+          PY
+            )
             # A failed send fails the step: the state is not saved and the next run sends the alert again.
-            curl -fsS --max-time 15 -H "Content-Type: application/json" -d "{\"content\": \"$msg\"}" "$WEBHOOK_URL"
+            curl -fsS --max-time 15 -H "Content-Type: application/json" -d "$payload" "$WEBHOOK_URL"
+            since=$now
           fi
-          echo "$state" > probe-state
+          echo "$state $since" > probe-state
 
       - name: Save the state
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

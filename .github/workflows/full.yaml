@@ -69,6 +69,8 @@ jobs:
   docker:
     name: Docker
     runs-on: ubuntu-latest
+    # A cache blob download can stall for good (run 276): fail instead of holding the deploy for the 6 h default.
+    timeout-minutes: 20
     # Pushing latest is the deploy: red tests must stop it. Not `dependencies`, or a new CVE would also block the nightly OS fixes.
     needs: [lint]
     steps:
