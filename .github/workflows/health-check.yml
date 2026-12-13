@@ -1,0 +1,68 @@
+name: Health check
+
+# Probes the bot's public port from the Internet, the path Top.gg takes. A check run on the VPS never
+# crosses the upstream firewall: from 2026-10-25 to 2026-12-13 it blocked every vote while the VPS saw nothing.
+on:
+  schedule:
+    # Off the hour: GitHub delays the crons that fire on the hour.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe the public port
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restore the last state
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: probe-state
+          key: probe-state-${{ github.run_id }}
+          restore-keys: probe-state-
+
+      # Alerts on a change of state only, so an outage sends one message and its end another.
+      - name: Probe and alert on change
+        env:
+          HEALTH_URL: ${{ secrets.BOT_HEALTH_URL }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK }}
+        run: |
+          if [ -z "$HEALTH_URL" ] || [ -z "$WEBHOOK_URL" ]; then
+            echo "::warning::BOT_HEALTH_URL ou DISCORD_CI_WEBHOOK non configuré, sonde ignorée."
+            exit 0
+          fi
+
+          before=$(cat probe-state 2>/dev/null || echo up)
+          # Three tries a minute apart: a gateway reconnect answers 503 for a few seconds, which is no outage.
+          state=down
+          for try in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$HEALTH_URL" || true)
+            if [ "$code" = 200 ]; then state=up; break; fi
+            if [ "$try" -lt 3 ]; then sleep 60; fi
+          done
+          echo "Avant : $before, maintenant : $state (HTTP $code)"
+
+          if [ "$state" != "$before" ]; then
+            if [ "$state" = up ]; then
+              msg="🟢 **GGE Assistant** est de nouveau joignable depuis Internet : les votes Top.gg passent."
+            elif [ "$code" = 000 ]; then
+              msg="🔴 **GGE Assistant** est injoignable depuis Internet : le port public ne répond pas (pare-feu du VPS, VPS ou conteneur arrêté). Les votes Top.gg sont perdus tant que ça dure."
+            else
+              msg="🔴 **GGE Assistant** répond HTTP $code depuis Internet : le bot n'est pas connecté à Discord."
+            fi
+            # A failed send fails the step: the state is not saved and the next run sends the alert again.
+            curl -fsS --max-time 15 -H "Content-Type: application/json" -d "{\"content\": \"$msg\"}" "$WEBHOOK_URL"
+          fi
+          echo "$state" > probe-state
+
+      - name: Save the state
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: probe-state
+          key: probe-state-${{ github.run_id }}
