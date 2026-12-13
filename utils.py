@@ -816,7 +816,7 @@ def _build_safe_choices(items: list, current: str, limit: int = 25) -> list[app_
 async def joueur_autocomplete(interaction: discord.Interaction, current: str):
     _, serveur = await get_server_config(interaction)
     joueurs = await get_autocomplete_list(serveur, "players")
-    # In a thread: scanning every name when nothing matches held the event loop ~0.1 s per keystroke.
+    # In a thread: a query matching nothing scans every name of a big server; the event loop keeps its turns meanwhile.
     return await asyncio.to_thread(_build_safe_choices, joueurs, current)
 
 

@@ -749,7 +749,7 @@ class ServerSetupWizard(GuardedView):
         guild_id = str(self.guild.id)
         os.makedirs(self.servers_dir, exist_ok=True)
         recap = []
-        failed = []  # modules whose file could not be read or written: the admin must know
+        failed = []  # MODULES keys whose file could not be read or written: the admin must know
         lbl_disabled = t(self.lang, "wizard_recap_disabled", defaut="Disabled")
 
         # 1. Hub / News / Patchnotes / Alerts (hub_community.json)
@@ -807,7 +807,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde hub_community.json : {e}")
-            failed.append("Hub / News / Patchnotes")
+            failed += ["news", "patchnotes", "hub_alerts"]
 
         # 2. Calendar (calendrier.json)
         cal_file = self.servers_dir / "calendrier.json"
@@ -845,7 +845,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde calendrier.json : {e}")
-            failed.append("Calendar")
+            failed.append("calendar")
 
         # 3 & 4. Storm Isle & Forts (storm_alerts.json)
         storm_file = self.servers_dir / "storm_alerts.json"
@@ -899,7 +899,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde storm_alerts.json : {e}")
-            failed.append("Storm Isles / Forts")
+            failed += ["isle", "forts"]
 
         # 5. Radar (/joueurs/surveillance.json)
         radar_dir = self.servers_dir.parent / "joueurs"
@@ -940,7 +940,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde surveillance.json : {e}")
-            failed.append("Radar")
+            failed.append("radar")
 
         # 6. Offers / Shop (offers_alerts.json)
         alerts_file = self.servers_dir / "offers_alerts.json"
@@ -980,7 +980,7 @@ class ServerSetupWizard(GuardedView):
 
         except Exception as e:
             logger.error(f"❌ [Configuration] Échec de sauvegarde offers_alerts.json : {e}")
-            failed.append("Shop Offers")
+            failed.append("shop")
 
         if not recap:
             recap.append(t(self.lang, "wizard_recap_none", defaut="*No channels were modified.*"))
@@ -990,7 +990,7 @@ class ServerSetupWizard(GuardedView):
                 t(
                     self.lang,
                     "wizard_recap_failed",
-                    modules=", ".join(failed),
+                    modules=", ".join(t(self.lang, f"wizard_{key}_title", defaut=MODULES[key]) for key in failed),
                     defaut="⚠️ **Not saved:** {modules}. Please run </server-setup:0> again in a moment.",
                 )
             )
