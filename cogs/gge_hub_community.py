@@ -308,7 +308,9 @@ class GGEHubCommunityCog(commands.Cog):
             ping_content = ping_role if ping_role else None
 
         try:
-            message = await channel.send(content=ping_content, embed=embed)
+            message = await channel.send(
+                content=ping_content, embed=embed, allowed_mentions=discord.AllowedMentions(everyone=True, roles=True)
+            )
 
             if article["type"] == "patchnotes" and final_full_md:
                 try:

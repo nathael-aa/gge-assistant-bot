@@ -56,7 +56,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
         self.bot = bot
         self.last_scan_hour = None
         self.users_to_purge = set()
-        self.guilds_to_purge = set()
+        self.guilds_to_purge = {}  # guild id -> the channel id that answered 403/404
 
         self.clr_add_joueur = discord.Color.from_rgb(255, 246, 143)
         self.clr_add_alliance = discord.Color.from_rgb(229, 221, 128)

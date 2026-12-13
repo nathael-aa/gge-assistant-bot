@@ -48,6 +48,15 @@ RADAR_LOOP_FIELDS = {
 }
 
 
+def drop_dead_channels(data: dict, dead: dict) -> None:
+    """Forget the radar channel of guilds whose alert got 403/404 ({guild id: channel id}), as /server-stop does:
+    the watch lists are kept, and a channel set again since (/server-setup during the loop) is left alone."""
+    configs = data.get("guild_configs", {})
+    for gid, channel_id in dead.items():
+        if configs.get(gid, {}).get("channel_id") == channel_id:
+            del configs[gid]
+
+
 RANKS_MAP = {
     0: "Chef",
     1: "Représentant",
@@ -173,7 +182,11 @@ class RadarSpyMixin:
                 await setup_embed_footer(embed, None, langue)
                 for attempt in range(2):
                     try:
-                        await channel.send(content=content, embed=embed)
+                        await channel.send(
+                            content=content,
+                            embed=embed,
+                            allowed_mentions=discord.AllowedMentions(everyone=True, roles=True),
+                        )
                         break
                     except (discord.Forbidden, discord.NotFound):
                         raise
@@ -186,7 +199,7 @@ class RadarSpyMixin:
                 logger.warning(
                     f"⚠️ [Radar Spy] Accès bloqué ou salon supprimé pour le serveur {guild_id_str}. Ajout à la purge."
                 )
-                self.guilds_to_purge.add(guild_id_str)
+                self.guilds_to_purge[guild_id_str] = config["channel_id"]
             except Exception as e:
                 logger.warning(
                     f"⚠️ [Radar Spy] Impossible d'envoyer l'alerte radar au serveur {guild_id_str} : {fmt_net_err(e)}"
@@ -1016,7 +1029,7 @@ class RadarSpyMixin:
                 snapshot = data
                 # Taken now, forgotten only once the write has succeeded (below): a failed write keeps the purges.
                 users_to_purge = set(self.users_to_purge)
-                guilds_to_purge = set(self.guilds_to_purge)
+                guilds_to_purge = dict(self.guilds_to_purge)
                 async with surveillance_transaction() as data:
                     for kind, fields in RADAR_LOOP_FIELDS.items():
                         for obj_id, fresh_info in data.get(kind, {}).items():
@@ -1041,26 +1054,7 @@ class RadarSpyMixin:
                                     ].get("guild_abonnes", {}):
                                         del data["alliances"][a_id]
 
-                    if guilds_to_purge:
-                        for gid in guilds_to_purge:
-                            if gid in data.get("guild_configs", {}):
-                                del data["guild_configs"][gid]
-
-                            for p_id in list(data.get("players", {}).keys()):
-                                if gid in data["players"][p_id].get("guild_abonnes", {}):
-                                    del data["players"][p_id]["guild_abonnes"][gid]
-                                    if not data["players"][p_id].get("abonnes", {}) and not data["players"][p_id].get(
-                                        "guild_abonnes", {}
-                                    ):
-                                        del data["players"][p_id]
-
-                            for a_id in list(data.get("alliances", {}).keys()):
-                                if gid in data["alliances"][a_id].get("guild_abonnes", {}):
-                                    del data["alliances"][a_id]["guild_abonnes"][gid]
-                                    if not data["alliances"][a_id].get("abonnes", {}) and not data["alliances"][
-                                        a_id
-                                    ].get("guild_abonnes", {}):
-                                        del data["alliances"][a_id]
+                    drop_dead_channels(data, guilds_to_purge)
 
                 # Forgotten only now that the write has succeeded: a failed write keeps them for the next run.
                 if users_to_purge:
@@ -1068,7 +1062,9 @@ class RadarSpyMixin:
                 if guilds_to_purge:
                     logger.info(f"🧹 [Radar Spy] Purge Guilds terminée pour {len(guilds_to_purge)} serveur(s).")
                 self.users_to_purge.difference_update(users_to_purge)
-                self.guilds_to_purge.difference_update(guilds_to_purge)
+                for gid, channel_id in guilds_to_purge.items():
+                    if self.guilds_to_purge.get(gid) == channel_id:
+                        del self.guilds_to_purge[gid]
 
         except Exception as e:
             logger.error(f"❌ [RADAR CRASH] : {traceback.format_exc()}")

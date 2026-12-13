@@ -16,7 +16,10 @@ logger = logging.getLogger("GGE_Bot")
 
 
 class _ExpiringSettingsView(GuardedView):
-    """Ephemeral settings message whose buttons are greyed out when it expires."""
+    """Ephemeral settings message whose buttons are greyed out when it expires.
+
+    Buttons get no fixed custom_id: sent by followup without wait=True, the view is keyed by custom_id alone,
+    so a click would reach the latest user's view and toggle that user's filters."""
 
     def __init__(self):
         # Under the 15-min interaction token lifetime: an ephemeral message can only be edited with a live token.
@@ -90,7 +93,7 @@ class RadarSettingsView(_ExpiringSettingsView):
             discord.ButtonStyle.success if self.prefs.get("colombe") else discord.ButtonStyle.danger
         )
 
-    @discord.ui.button(custom_id="pref_pseudo", row=0)
+    @discord.ui.button(row=0)
     async def btn_pseudo(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("pseudo")
         self.update_buttons_state()
@@ -99,7 +102,7 @@ class RadarSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_position", row=0)
+    @discord.ui.button(row=0)
     async def btn_position(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("position")
         self.update_buttons_state()
@@ -108,7 +111,7 @@ class RadarSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_alliance", row=0)
+    @discord.ui.button(row=0)
     async def btn_alliance(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("alliance")
         self.update_buttons_state()
@@ -117,7 +120,7 @@ class RadarSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_puissance", row=1)
+    @discord.ui.button(row=1)
     async def btn_puissance(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("puissance")
         self.update_buttons_state()
@@ -126,7 +129,7 @@ class RadarSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_colombe", row=1)
+    @discord.ui.button(row=1)
     async def btn_colombe(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("colombe")
         self.update_buttons_state()
@@ -198,7 +201,7 @@ class RadarAllianceSettingsView(_ExpiringSettingsView):
         self.btn_rangs.style = discord.ButtonStyle.success if self.prefs.get("rangs") else discord.ButtonStyle.danger
         self.btn_infos.style = discord.ButtonStyle.success if self.prefs.get("infos") else discord.ButtonStyle.danger
 
-    @discord.ui.button(custom_id="pref_alli_mouv", row=0)
+    @discord.ui.button(row=0)
     async def btn_mouvements(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("mouvements")
         self.update_buttons_state()
@@ -207,7 +210,7 @@ class RadarAllianceSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_alli_rangs", row=0)
+    @discord.ui.button(row=0)
     async def btn_rangs(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("rangs")
         self.update_buttons_state()
@@ -216,7 +219,7 @@ class RadarAllianceSettingsView(_ExpiringSettingsView):
         except Exception:
             pass
 
-    @discord.ui.button(custom_id="pref_alli_infos", row=0)
+    @discord.ui.button(row=0)
     async def btn_infos(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.toggle_pref("infos")
         self.update_buttons_state()

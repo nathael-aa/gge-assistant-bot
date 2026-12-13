@@ -259,7 +259,15 @@ class GGEAssistantBot(commands.Bot):
         # Needed for the owner's "!" prefix commands. The privileged "members" intent is not used anywhere.
         intents.message_content = True
 
-        super().__init__(command_prefix="!", intents=intents, help_command=None, chunk_guilds_at_startup=False)
+        # Replies echo names users type ("@everyone" as a player name): no mass ping unless a send allows it.
+        # The alerts that ping a role on purpose pass their own allowed_mentions.
+        super().__init__(
+            command_prefix="!",
+            intents=intents,
+            help_command=None,
+            chunk_guilds_at_startup=False,
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
+        )
 
         self.maintenance_mode = load_maintenance()
 
@@ -1085,6 +1093,11 @@ class GGEAssistantBot(commands.Bot):
                                 "advanced_castle": is_advanced_castle,
                                 "api_name": api_name,
                             }
+
+                    if not nouveau_servers_info:
+                        # A 200 with no <server> (maintenance, new format) would wipe servers_info: /setup and modules refused.
+                        logger.warning("⚠️ [XML Sync] Catalogue reçu sans aucun serveur : cache existant conservé.")
+                        return
 
                     nouveau_servers_info, nouveaux_serveurs, changements_features, to_clean = diff_server_catalog(
                         anciennes_infos, nouveau_servers_info

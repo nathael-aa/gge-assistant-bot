@@ -401,7 +401,10 @@ class IlesOrageusesCog(commands.Cog):
     ):
         for attempt in range(2):
             try:
-                return await channel.send(content=content, embed=embed)
+                # Storm alerts ping the configured role (or @everyone) on purpose: the bot's default blocks both.
+                return await channel.send(
+                    content=content, embed=embed, allowed_mentions=discord.AllowedMentions(everyone=True, roles=True)
+                )
             except (discord.Forbidden, discord.NotFound):
                 raise
             except (aiohttp.ClientOSError, ConnectionResetError, TimeoutError):

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import tracemalloc
 from types import SimpleNamespace
 
@@ -57,3 +58,26 @@ def test_cache_keeps_the_scan_date_for_plan_b(tmp_path, monkeypatch):
 
     assert cache["players_data"] == players
     assert cache["scan_date"] == json.loads(path.read_text(encoding="utf-8"))["scan_date"]
+
+
+def test_cache_parses_an_unchanged_scan_only_once(tmp_path, monkeypatch):
+    # json.load keeps the GIL: re-parsing the same ~234 MB scan every 5 min froze the whole bot.
+    monkeypatch.setattr(utils, "BASE_DATA_PATH", tmp_path)
+    monkeypatch.setattr(utils.cache_mngr, "server_data", {})
+    cog = SimpleNamespace(base_output_dir=tmp_path / "server_scans")
+    parses = []
+    real_load = json.load
+    monkeypatch.setattr(json, "load", lambda f: parses.append(1) or real_load(f))
+
+    ScanServeursCog.save_results(cog, {"Kairos": {"alliance": "A"}}, 1.0, "FR1")
+    asyncio.run(utils.get_cached_data("FR1"))
+    utils.cache_mngr.server_data["FR1"]["last_refresh"] = 0  # what the scan.flag watcher does
+    asyncio.run(utils.get_cached_data("FR1"))
+    assert len(parses) == 1
+
+    newer = ScanServeursCog.save_results(cog, {"Kairos": {"alliance": "B"}}, 1.0, "FR1")
+    os.utime(newer, (newer.stat().st_mtime + 60,) * 2)  # same-second saves share a name: make it newer
+    utils.cache_mngr.server_data["FR1"]["last_refresh"] = 0
+    cache = asyncio.run(utils.get_cached_data("FR1"))
+    assert len(parses) == 2
+    assert cache["alliances"] == ["B"] and cache["alliance_members"] == {"B": ["Kairos"]}

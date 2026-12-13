@@ -360,14 +360,12 @@ class PaginationView(GuardedView):
         self.current_page = 0
         self.message = None
 
-        self.btn_prev = discord.ui.Button(
-            emoji=emo("e_lastpage"), style=discord.ButtonStyle.secondary, custom_id="page_prev"
-        )
+        # No fixed custom_id: a view sent by followup without wait=True is keyed by custom_id alone,
+        # so two users' paginations would share (and steal) the same buttons.
+        self.btn_prev = discord.ui.Button(emoji=emo("e_lastpage"), style=discord.ButtonStyle.secondary)
         self.btn_prev.callback = self.cb_prev
 
-        self.btn_next = discord.ui.Button(
-            emoji=emo("e_nextpage"), style=discord.ButtonStyle.secondary, custom_id="page_next"
-        )
+        self.btn_next = discord.ui.Button(emoji=emo("e_nextpage"), style=discord.ButtonStyle.secondary)
         self.btn_next.callback = self.cb_next
 
         self.add_item(self.btn_prev)
@@ -669,55 +667,57 @@ async def get_cached_data(serveur="E4K_FR1"):
         },
     )
 
-    def _lecture_lourde():
+    def _dernier_scan():
         dossier_serveur = BASE_DATA_PATH / "server_scans" / serveur
-        if not dossier_serveur.exists():
-            return {}, None
-
-        player_files = list(dossier_serveur.rglob("server_*.json"))
+        player_files = list(dossier_serveur.rglob("server_*.json")) if dossier_serveur.exists() else []
         if not player_files:
-            return {}, None
-
+            return None
         latest = max(player_files, key=lambda p: p.stat().st_mtime)
+        return latest, latest.stat().st_mtime
+
+    def _lecture_lourde(latest):
+        if latest is None:
+            return {}, None, [], {}
 
         try:
             with open(latest, encoding="utf-8") as f:
                 scan = json.load(f)
-            return scan.get("players", {}), scan.get("scan_date")
+            players_data = scan.get("players", {})
         except json.JSONDecodeError as e:
             # Never delete here: the newest scan may be valid and the error transient.
             logger.error(f"❌ [Cache] Fichier corrompu détecté pour {serveur} ({latest.name}) : {e}")
             obs.record_error(source="utils", scope="cache_load_corrupt", exception=e, cog="utils")
-            return {}, None
+            return {}, None, [], {}
         except Exception as e:
             logger.error(f"❌ [Cache] Erreur lors de la lecture lourde de {serveur} : {e}")
             obs.record_error(source="utils", scope="cache_load", exception=e, cog="utils")
-            return {}, None
+            return {}, None, [], {}
+
+        # Grouped in this thread too: a loop over every player would otherwise run on the event loop.
+        alliance_members = {}
+        for p_name, p_info in players_data.items():
+            a_name = p_info.get("alliance") or p_info.get("alliance_name")
+            if isinstance(a_name, dict):
+                a_name = a_name.get("name")
+            if a_name and a_name not in ["Sans alliance", ""]:
+                alliance_members.setdefault(a_name, []).append(p_name)
+        return players_data, scan.get("scan_date"), list(alliance_members), alliance_members
 
     if time.time() - entry["last_refresh"] > 300:
         # One reload at a time: a scan is ~234 MB on disk and several times that once parsed (container mem_limit 1g,
         # docker-compose.yaml), so concurrent callers must wait for the first reload instead of each parsing a copy.
         async with _cache_reload_lock:
             if time.time() - entry["last_refresh"] > 300:
-                entry["players_data"] = {}  # drop the previous copy before parsing the new one
-                players_data, entry["scan_date"] = await asyncio.to_thread(_lecture_lourde)
-                entry["players_data"] = players_data
-                entry["players"] = list(players_data.keys())
-
-                alliances_set = set()
-                alliance_members = {}
-                for p_name, p_info in players_data.items():
-                    a_name = p_info.get("alliance") or p_info.get("alliance_name")
-                    if isinstance(a_name, dict):
-                        a_name = a_name.get("name")
-                    if a_name and a_name not in ["Sans alliance", ""]:
-                        alliances_set.add(a_name)
-                        if a_name not in alliance_members:
-                            alliance_members[a_name] = []
-                        alliance_members[a_name].append(p_name)
-
-                entry["alliances"] = list(alliances_set)
-                entry["alliance_members"] = alliance_members
+                latest = await asyncio.to_thread(_dernier_scan)
+                # Parsed again only when a newer scan exists: json.load keeps the GIL, so even in a thread
+                # a ~234 MB parse freezes the whole bot (interactions past their 3 s, late alerts).
+                if latest is None or latest != entry.get("scan_file"):
+                    entry["players_data"] = {}  # drop the previous copy before parsing the new one
+                    loaded = await asyncio.to_thread(_lecture_lourde, latest and latest[0])
+                    players_data, entry["scan_date"], entry["alliances"], entry["alliance_members"] = loaded
+                    entry["players_data"] = players_data
+                    entry["players"] = list(players_data)
+                    entry["scan_file"] = latest if players_data else None  # a failed or empty read is retried
                 entry["last_refresh"] = time.time()
 
     return entry
@@ -1035,13 +1035,18 @@ async def generer_rapport_alliance_embed(
 # ==========================================
 
 
-def diff_server_catalog(old_info: dict, new_info: dict):
+OFF_CONFIRM_SECONDS = 2.5 * 3600  # just under the 3-hourly sync: the next scheduled sync confirms
+
+
+def diff_server_catalog(old_info: dict, new_info: dict, now: float | None = None):
     """Compare the stored server catalog with a fresh one.
 
-    A storm/fortress switch-off must show up on two syncs in a row before it counts, so a single bad
-    API answer can't wipe everyone's subscriptions. Returns
+    A storm/fortress switch-off counts only once a sync still sees it OFF_CONFIRM_SECONDS after the first
+    sighting, so a single bad API answer can't wipe everyone's subscriptions, even when a restart (every push)
+    runs a sync minutes later. Returns
     (info_to_store, new_servers, change_lines, to_clean) with to_clean = {"storm": [...], "fortress": [...]}.
     """
+    now = time.time() if now is None else now
     info_to_store, new_servers, change_lines = {}, [], []
     to_clean = {"storm": [], "fortress": []}
 
@@ -1057,10 +1062,11 @@ def diff_server_catalog(old_info: dict, new_info: dict):
         for key, label in (("storm", "Storm"), ("fortress", "Fortress"), ("advanced_castle", "Advanced Castle")):
             was_on = old.get(key, False)
             if key in to_clean and was_on and not new[key]:
-                if not old.get(f"{key}_off_pending"):
-                    # First sighting: keep the module on and let the next sync confirm it.
+                since = old.get(f"{key}_off_since", now)
+                if now - since < OFF_CONFIRM_SECONDS:
+                    # Not confirmed yet: keep the module on and remember when the switch-off was first seen.
                     new[key] = True
-                    new[f"{key}_off_pending"] = True
+                    new[f"{key}_off_since"] = since
                     continue
                 to_clean[key].append(name)
             if was_on != new[key]:
