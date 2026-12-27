@@ -118,6 +118,7 @@
 │   ├── test_guild_config.py
 │   ├── test_help_coverage.py
 │   ├── test_hub_retitled.py
+│   ├── test_hub_status.py
 │   ├── test_interaction_age.py
 │   ├── test_json_transaction.py
 │   ├── test_maintenance_alerts.py
@@ -148,7 +149,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 82 files
+13 directories, 83 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
