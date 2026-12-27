@@ -55,8 +55,10 @@ class GGEHubCommunityCog(commands.Cog):
             "empire": "https://communityhub.goodgamestudios.com/newshubempire/",
         }
         self.changelog_url = "https://communityhub.goodgamestudios.com/2026/05/18/goodgame-empire-changelog/"
-        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        # Not a browser UA: since 2026-12-08 the Hub answers a fake browser with a JS challenge (403) from the VPS.
+        self.headers = {"User-Agent": "GGE-Assistant-DiscordBot/1.0 (+https://top.gg/bot/1472309793065533493)"}
         self._pending_purge_notifications = {}
+        self._hub_status: dict[str, int] = {}
 
     async def cog_load(self):
         if not self.check_hub_news_task.is_running():
@@ -449,6 +451,16 @@ class GGEHubCommunityCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Hub] Erreur lors de l'envoi de bienvenue : {e}")
 
+    def _note_status(self, url: str, status: int) -> None:
+        """Warns once when a Hub page starts refusing the bot, and once when it answers again."""
+        previous = self._hub_status.get(url, 200)
+        if status != previous:
+            if status == 200:
+                logger.info(f"✅ [Hub] {url} répond de nouveau (200).")
+            else:
+                logger.warning(f"⚠️ [Hub] {url} répond HTTP {status} : aucune actualité lue sur cette page.")
+        self._hub_status[url] = status
+
     async def fetch_latest_news(self):
         """Scrape les Hubs, crée le résumé propre ET extrait la version Markdown complète pour le fil Discord."""
         articles = []
@@ -457,6 +469,7 @@ class GGEHubCommunityCog(commands.Cog):
             try:
                 r = await self.bot.session.get(url, headers=self.headers, timeout=15)
                 try:
+                    self._note_status(url, r.status)
                     if r.status == 200:
                         html_content = await r.text()
                         soup = await asyncio.to_thread(BeautifulSoup, html_content, "html.parser")
@@ -608,6 +621,7 @@ class GGEHubCommunityCog(commands.Cog):
         try:
             r2 = await self.bot.session.get(self.changelog_url, headers=self.headers, timeout=15)
             try:
+                self._note_status(self.changelog_url, r2.status)
                 if r2.status == 200:
                     html_changelog = await r2.text()
                     soup_cl = await asyncio.to_thread(BeautifulSoup, html_changelog, "html.parser")
