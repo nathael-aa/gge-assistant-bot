@@ -13,6 +13,7 @@ from utils import (
     BOT_VERSION,
     GuardedView,
     PaginationView,
+    SupportLinkView,
     edit_view_message,
     get_api_headers,
     get_server_config,
@@ -1267,14 +1268,7 @@ class AideCog(commands.Cog):
             color=self.clr_support,
         )
 
-        view = discord.ui.View()
-        invite_url = "https://discord.gg/zrrhxp6wDj"
-        btn = discord.ui.Button(
-            label=t(langue, "cmd_support_btn", defaut="Rejoindre le serveur"), url=invite_url, emoji="💬"
-        )
-        view.add_item(btn)
-
-        await interaction.followup.send(embed=embed, view=view)
+        await interaction.followup.send(embed=embed, view=SupportLinkView(langue))
 
     @app_commands.command(name="vote", description="Support the bot by voting on Top.gg")
     @app_commands.checks.cooldown(1, 1.0, key=lambda i: i.user.id)

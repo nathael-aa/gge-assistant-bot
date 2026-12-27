@@ -295,12 +295,10 @@ async def component_allowed(interaction: discord.Interaction) -> bool:
         return True
 
     langue, _ = await get_server_config(interaction)
+    view = discord.utils.MISSING  # None would crash send_message
     if getattr(interaction.client, "maintenance_mode", False):
-        msg = t(
-            langue,
-            "bot_err_maintenance",
-            defaut="🚧 **En cours de maintenance !**\nMes gobelins travaillent pour réactiver l'ensemble des fonctionnalités au plus vite.",
-        )
+        msg = maintenance_message(langue)
+        view = SupportLinkView(langue)
     else:
         user_blocks = (await load_blocks_async()).get("blocked_users", {}).get(str(interaction.user.id), {})
         if "ALL" not in user_blocks:
@@ -310,12 +308,25 @@ async def component_allowed(interaction: discord.Interaction) -> bool:
 
     try:
         if interaction.response.is_done():
-            await interaction.followup.send(msg, ephemeral=True)
+            await interaction.followup.send(msg, ephemeral=True, view=view)
         else:
-            await interaction.response.send_message(msg, ephemeral=True)
+            await interaction.response.send_message(msg, ephemeral=True, view=view)
     except discord.HTTPException:
         pass
     return False
+
+
+def maintenance_message(langue: str) -> str:
+    """Refus des commandes et des boutons pendant la maintenance (à envoyer avec SupportLinkView)."""
+    return (
+        t(
+            langue,
+            "bot_err_maintenance",
+            defaut="🚧 **En cours de maintenance !**\nMes gobelins travaillent pour réactiver l'ensemble des fonctionnalités au plus vite.",
+        )
+        + "\n"
+        + t(langue, "bot_err_maintenance_support", defaut="Suivez l'avancement sur notre serveur support.")
+    )
 
 
 # Discord allows 3 s to acknowledge: older than this on arrival, the bot has almost no time left.
@@ -500,6 +511,21 @@ class GgeTrackerLinkView(discord.ui.View):
     def __init__(self, url: str, label: str = "GGE-Tracker"):
         super().__init__(timeout=None)
         add_ggetracker_button(self, url, label=label)
+
+
+SUPPORT_INVITE_URL = "https://discord.gg/zrrhxp6wDj"
+
+
+class SupportLinkView(discord.ui.View):
+    """Vue légère avec un bouton lien vers le serveur support."""
+
+    def __init__(self, langue: str):
+        super().__init__(timeout=None)
+        self.add_item(
+            discord.ui.Button(
+                label=t(langue, "cmd_support_btn", defaut="Rejoindre le serveur"), url=SUPPORT_INVITE_URL, emoji="💬"
+            )
+        )
 
 
 # ========================================

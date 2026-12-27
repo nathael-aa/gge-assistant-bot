@@ -40,6 +40,7 @@
     "bot_err_cmd_blocked": "{e_warning} **Command disabled**:\n> {reason}",
     "bot_err_config_dm": "{e_warning} **Hold on!**\nYou haven't set up your personal profile yet. Use the </setup:0> command to choose your server and language before using the bot.",
     "bot_err_maintenance": "{e_working} **Under maintenance!**\nMy goblins are working to restore all features as quickly as possible.",
+    "bot_err_maintenance_support": "Follow the progress on our support server.",
     "bot_err_user_blocked_all": "{e_warning} **Access denied**:\n> {reason}",
     "bot_err_user_blocked_cmd": "{e_warning} **Restricted access**:\n> {reason}",
     "bot_restart_notify_desc": "{e_working} A system update or maintenance has just taken place.\n\n{e_icon_search} Your fortress radar has automatically resumed in the background.\n\n{e_warning} Please note that the interactive buttons (*Restart / Check*) on your previous alerts are no longer functional.\n\n{e_check} *(System back to normal)*",

@@ -33,6 +33,7 @@ from utils import (
     TOKEN,
     TOPGG_TOKEN,
     GuardedView,
+    SupportLinkView,
     async_json_load,
     cache_mngr,
     charger_langues,
@@ -48,6 +49,7 @@ from utils import (
     load_dungeons_async,
     load_json_async,
     load_maintenance,
+    maintenance_message,
     save_configuration_async,
     surveillance_transaction,
     t,
@@ -1664,12 +1666,9 @@ class GGEAssistantBot(commands.Bot):
 
         if self.maintenance_mode:
             if interaction.type == discord.InteractionType.application_command:
-                msg = t(
-                    langue,
-                    "bot_err_maintenance",
-                    defaut="🚧 **En cours de maintenance !**\nMes gobelins travaillent pour réactiver l'ensemble des fonctionnalités au plus vite.",
+                await interaction.response.send_message(
+                    maintenance_message(langue), view=SupportLinkView(langue), ephemeral=True
                 )
-                await interaction.response.send_message(msg, ephemeral=True)
             obs.deny_command(obs_ctx, "maintenance")
             return False
 
