@@ -188,4 +188,6 @@ def test_the_support_server_gets_a_detailed_english_notice(tmp_path, monkeypatch
     ]
     assert "About 30 minutes" in planned.fields[1].value and "shop offers" in planned.fields[2].value
     assert "(15 min)" in ended.fields[0].value  # the real length, not the planned one
+    assert f"<#{maint.TICKET_CHANNEL_ID}>" in ended.fields[-1].value
+    assert "may restart or appear offline" in planned.fields[2].value
     assert players.fields == []  # the other servers keep the short translated notice

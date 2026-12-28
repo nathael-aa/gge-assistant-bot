@@ -25,6 +25,7 @@ logger = logging.getLogger("GGE_Bot")
 PLAN_FILE = ADMINS_DIR / "maintenance_plan.json"
 SUPPORT_CHANNEL_ID = 1531592213916815460
 SUPPORT_LANG = "en"
+TICKET_CHANNEL_ID = 1555896716966891530  # support server: where players open a ticket
 PARIS = ZoneInfo("Europe/Paris")
 WARN_BEFORE_S = 15 * 60  # players running a command in this window are told once
 # shortcut: fixed lead, 1 server per second fits ~300 servers; past that the switch comes a little late.
@@ -230,10 +231,12 @@ class AdminMaintenance(commands.Cog):
                 inline=False,
             )
             embed.add_field(
-                name="🐛 Something still wrong?", value="Report it here, with the command you used.", inline=False
+                name="🐛 Something still wrong?",
+                value=f"You can open a ticket in <#{TICKET_CHANNEL_ID}> to report any issue.",
+                inline=False,
             )
             return embed
-        embed.description = "GGE Assistant will be offline for a planned maintenance. Thank you for your patience!"
+        embed.description = "GGE Assistant is going into planned maintenance. Thank you for your patience!"
         embed.add_field(name="🕒 Start", value=f"<t:{start}:F> (<t:{start}:R>)", inline=False)
         embed.add_field(
             name="⏱️ Expected duration", value=f"About {(end - start) // 60} minutes, until <t:{end}:t>", inline=False
@@ -241,6 +244,7 @@ class AdminMaintenance(commands.Cog):
         embed.add_field(
             name="⛔ During the maintenance",
             value="• Slash commands, buttons and menus are unavailable\n"
+            "• The bot may restart or appear offline at times\n"
             "• Automatic alerts are paused: Hub news, patch notes and alerts, event calendar, storm isles and "
             "fortresses, radar, shop offers\n"
             "• Alerts missed meanwhile will not be sent afterwards",
