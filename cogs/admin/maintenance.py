@@ -212,15 +212,53 @@ class AdminMaintenance(commands.Cog):
             )
         return discord.Embed(title=title, description=desc, color=0x2ECC71 if ended else 0xE67E22)
 
+    def _support_embed(self, ended: bool) -> discord.Embed:
+        """The support server's notice: English only, with what changes for players (never sent to Crowdin)."""
+        embed = self._embed("en", ended)
+        start, end = int(self.plan["start"]), int(self.plan["end"])
+        if ended:
+            ended_at = int(self.plan.get("ended_at") or time.time())
+            embed.description = "GGE Assistant is back online: commands, buttons and automatic alerts work again."
+            embed.add_field(
+                name="🕒 Maintenance",
+                value=f"<t:{start}:F> → <t:{ended_at}:t> ({max(1, round((ended_at - start) / 60))} min)",
+                inline=False,
+            )
+            embed.add_field(
+                name="📭 Missed alerts",
+                value="Alerts due during the maintenance were not sent and will not be sent afterwards.",
+                inline=False,
+            )
+            embed.add_field(
+                name="🐛 Something still wrong?", value="Report it here, with the command you used.", inline=False
+            )
+            return embed
+        embed.description = "GGE Assistant will be offline for a planned maintenance. Thank you for your patience!"
+        embed.add_field(name="🕒 Start", value=f"<t:{start}:F> (<t:{start}:R>)", inline=False)
+        embed.add_field(
+            name="⏱️ Expected duration", value=f"About {(end - start) // 60} minutes, until <t:{end}:t>", inline=False
+        )
+        embed.add_field(
+            name="⛔ During the maintenance",
+            value="• Slash commands, buttons and menus are unavailable\n"
+            "• Automatic alerts are paused: Hub news, patch notes and alerts, event calendar, storm isles and "
+            "fortresses, radar, shop offers\n"
+            "• Alerts missed meanwhile will not be sent afterwards",
+            inline=False,
+        )
+        embed.add_field(
+            name="📣 Updates", value="Any change to the schedule will be posted in this channel.", inline=False
+        )
+        return embed
+
     async def _post_notices(self) -> dict[str, list]:
         """Posts the notice once per server with alerts, and in the support channel: {channel_id: [message_id, langue]}."""
-        targets = await alert_channels()
-        targets.setdefault(SUPPORT_CHANNEL_ID, SUPPORT_LANG)
+        targets = {SUPPORT_CHANNEL_ID: SUPPORT_LANG, **await alert_channels()}  # support first: it is where players ask
         notices, failed = {}, 0
         for channel_id, langue in targets.items():
             if self._cancel:
                 break
-            embed = self._embed(langue, ended=False)
+            embed = self._support_embed(False) if channel_id == SUPPORT_CHANNEL_ID else self._embed(langue, False)
             await setup_embed_footer(embed, None, langue)
             try:
                 message = await self.bot.get_partial_messageable(channel_id).send(embed=embed)
@@ -241,7 +279,8 @@ class AdminMaintenance(commands.Cog):
                 with contextlib.suppress(discord.HTTPException):  # already deleted by the server's moderators
                     await channel.get_partial_message(message_id).delete()
             else:
-                embed = self._embed(langue, ended=True)
+                support = int(channel_id) == SUPPORT_CHANNEL_ID
+                embed = self._support_embed(True) if support else self._embed(langue, ended=True)
                 await setup_embed_footer(embed, None, langue)
                 try:
                     await channel.send(embed=embed)
@@ -253,6 +292,7 @@ class AdminMaintenance(commands.Cog):
             logger.info(f"📣 [Maintenance] Fin annoncée dans {ended} salon(s).")
 
     async def _finish(self):
+        self.plan["ended_at"] = time.time()  # the real end, for the support message: early or after a restart
         if getattr(self.bot, "maintenance_mode", False):
             await self._set_maintenance(False)  # first: the alerts resume while the end messages go out
         await self._close_notices(send_end=True)

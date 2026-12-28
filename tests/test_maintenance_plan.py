@@ -53,7 +53,7 @@ def test_planned_maintenance_announces_switches_and_closes(tmp_path, monkeypatch
     clock = [start - 6 * 60]
     cog, bot, log = make_cog(tmp_path, monkeypatch, clock)
     cog.plan = {"start": start, "end": end, "phase": "planned"}
-    channels = [111, 222, maint.SUPPORT_CHANNEL_ID]
+    channels = [maint.SUPPORT_CHANNEL_ID, 111, 222]  # the support server first
 
     asyncio.run(cog._advance())
     assert log == []  # more than 5 min before: nothing posted yet
@@ -140,7 +140,8 @@ def test_cancel_during_the_sending_stops_it_and_deletes_what_was_posted(tmp_path
 
     bot.get_partial_messageable = partial
     asyncio.run(cog._advance())
-    assert log == [("send", 111, 0xE67E22), ("delete", 111, 1110)]
+    support = maint.SUPPORT_CHANNEL_ID
+    assert log == [("send", support, 0xE67E22), ("delete", support, support * 10)]
     assert cog.plan == {} and bot.maintenance_mode is False and cog._cancel is False
 
 
@@ -173,3 +174,18 @@ def test_only_a_cancel_deletes_the_notices_an_early_end_keeps_them(tmp_path, mon
     cog.plan = {"start": 10_000, "end": 10_600, "phase": "running", "notices": dict(notices)}
     asyncio.run(cog.maintenance.callback(cog, ctx))  # `!m` alone: ends it early
     assert log == [("send", 111, 0x2ECC71)] and cog.plan == {} and bot.maintenance_mode is False
+
+
+def test_the_support_server_gets_a_detailed_english_notice(tmp_path, monkeypatch):
+    cog, _, _ = make_cog(tmp_path, monkeypatch, [10_300])
+    cog.plan = {"start": 10_000, "end": 11_800, "phase": "running", "ended_at": 10_900}
+    planned, ended, players = cog._support_embed(False), cog._support_embed(True), cog._embed("fr", False)
+    assert [f.name for f in planned.fields] == [
+        "🕒 Start",
+        "⏱️ Expected duration",
+        "⛔ During the maintenance",
+        "📣 Updates",
+    ]
+    assert "About 30 minutes" in planned.fields[1].value and "shop offers" in planned.fields[2].value
+    assert "(15 min)" in ended.fields[0].value  # the real length, not the planned one
+    assert players.fields == []  # the other servers keep the short translated notice
