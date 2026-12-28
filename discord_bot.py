@@ -280,7 +280,8 @@ class GGEAssistantBot(commands.Bot):
         # Replies echo names users type ("@everyone" as a player name): no mass ping unless a send allows it.
         # The alerts that ping a role on purpose pass their own allowed_mentions.
         super().__init__(
-            command_prefix="!",
+            # The local beta sets another one: a "!m" typed where both bots are must not reach the prod bot too.
+            command_prefix=os.getenv("BOT_PREFIX", "!"),
             intents=intents,
             help_command=None,
             chunk_guilds_at_startup=False,
