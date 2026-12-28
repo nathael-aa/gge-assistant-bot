@@ -474,6 +474,7 @@
     "offres_cat_subscriptions": "Předplatné",
     "offres_cat_supersale": "Super výprodeje",
     "offres_content": "Obsah:",
+    "offres_err_proprio_perm": "Ahoj!\nMoje upozornění na nabídky z obchodu byla právě na tvém serveru **{srv_name}** vypnuta: už nemůžu psát do {channel} (kanál byl smazán, nebo chybí oprávnění: zobrazit kanál, posílat zprávy, vkládat odkazy, vytvářet veřejná vlákna, posílat zprávy ve vláknech).\n\n*Aby se nezahlcovalo Discord API, zůstanou tato upozornění vypnutá. Oprav prosím má oprávnění a spusť znovu </server-setup:0>.*",
     "offres_footer": "Kategorie: {cat} • GGE Assistant",
     "offres_thread_msg": "{cat_emoji} V kategorii **{cat}** jsou dostupné nové nabídky: **{count}**!",
     "platform_mobile": "Mobil",
