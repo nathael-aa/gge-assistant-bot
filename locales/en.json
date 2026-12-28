@@ -482,6 +482,7 @@
     "offres_cat_subscriptions": "Subscriptions",
     "offres_cat_supersale": "Super Sales",
     "offres_content": "Content:",
+    "offres_err_proprio_perm": "Hello!\nMy shop offers alerts were just turned off on your server **{srv_name}**: I can no longer post in {channel} (channel deleted, or missing permissions: view channel, send messages, embed links, create public threads, send messages in threads).\n\n*To avoid spamming the Discord API, these alerts will stay off. Please fix my permissions and run </server-setup:0> again.*",
     "offres_footer": "Category: {cat} • GGE Assistant",
     "offres_thread_msg": "{cat_emoji} **{count} new offers** are available in the **{cat}** category!",
     "platform_mobile": "Mobile",

@@ -16,6 +16,7 @@ from utils import (
     get_file_lock,
     load_json_async,
     save_json_async,
+    setup_embed_footer,
     t,
 )
 
@@ -169,6 +170,8 @@ class OffersCog(commands.Cog):
             for i in range(0, len(embeds), 10):
                 await thread.send(embeds=embeds[i : i + 10])
                 await asyncio.sleep(2.0)  # Délai augmenté pour éviter le rate-limit
+        except (discord.Forbidden, discord.NotFound):
+            raise  # Lost or deleted channel: the delivery loop turns the alerts off
         except Exception as e:
             logger.error(f"❌ [Offers] Erreur création de thread pour l'envoi d'offres (Canal {channel.id}): {e}")
 
@@ -212,8 +215,12 @@ class OffersCog(commands.Cog):
         if cache_modified:
             await save_json_async(self.cache_file, cache, ensure_ascii=False)
 
-    async def forget_channel(self, channel_id: int):
-        """Drop the offer alerts of a deleted channel. Never raises: the delivery loop must reach the cache save."""
+    async def forget_channel(self, channel_id: int) -> list[str]:
+        """Drop the offer alerts of a deleted or unreachable channel and return the guilds dropped.
+
+        Never raises: the delivery loop must reach the cache save.
+        """
+        dead = []
         try:
             async with get_file_lock(self.alerts_file):
                 data = await async_json_load(self.alerts_file)  # raises when unreadable: never rewrite the file then
@@ -224,10 +231,36 @@ class OffersCog(commands.Cog):
                     del guilds[guild_id]
                 if dead:
                     await async_json_dump(self.alerts_file, data)
-                    logger.warning(f"🧹 [Offers] Canal {channel_id} supprimé : alertes retirées ({', '.join(dead)}).")
+                    logger.warning(f"🧹 [Offers] Canal {channel_id} retiré : alertes désactivées ({', '.join(dead)}).")
         except Exception as e:
             logger.error(f"❌ [Offers] Retrait du canal {channel_id} impossible : {e}")
             obs.record_error(source="task", scope="offers_forget_channel", exception=e, cog="offers")
+            return []  # Nothing was saved: telling the owner the alerts are off would be wrong
+        return dead
+
+    async def notify_owner(self, guild_id: str, channel_id: int, langue: str):
+        """Tells the guild owner by DM that the offers alerts were turned off. Never raises."""
+        try:
+            guild = self.bot.get_guild(int(guild_id)) or await self.bot.fetch_guild(int(guild_id))
+            owner = self.bot.get_user(guild.owner_id) or await self.bot.fetch_user(guild.owner_id)
+            embed = discord.Embed(
+                title=t(langue, "hub_err_proprio_title", defaut="⚠️ GGE Assistant Configuration Alert"),
+                description=t(
+                    langue,
+                    "offres_err_proprio_perm",
+                    srv_name=guild.name,
+                    channel=f"<#{channel_id}>",
+                    defaut=f"My shop offers alerts were turned off on **{guild.name}**: I can no longer post in <#{channel_id}>.",
+                ),
+                color=0xE74C3C,
+            )
+            await setup_embed_footer(embed, None, langue)
+            await owner.send(embed=embed)
+            logger.info(f"✉️ [Offers] Alerte de désactivation envoyée au propriétaire {owner.id} pour {guild.name}.")
+        except (discord.Forbidden, discord.NotFound):
+            logger.warning(f"⚠️ [Offers] Propriétaire du serveur {guild_id} injoignable (MPs fermés ou bot retiré).")
+        except Exception as e:
+            logger.error(f"❌ [Offers] Impossible d'avertir le propriétaire du serveur {guild_id} : {e}")
 
     @tasks.loop(hours=12)
     async def offers_tracker_task(self):
@@ -334,12 +367,16 @@ class OffersCog(commands.Cog):
                         await self.send_offers_to_channel(channel, embeds, cat_key, data["ping_role"], data["langue"])
                         await asyncio.sleep(2.0)  # Pause entre les catégories d'un même salon
 
-                except discord.Forbidden:
-                    pass
+                except (discord.Forbidden, discord.NotFound) as e:
+                    if isinstance(e, discord.NotFound) and e.code != 10003:  # 10003 Unknown Channel: deleted for good
+                        logger.error(f"❌ [Offers] Impossible d'envoyer les nouvelles offres (Canal {channel_id}): {e}")
+                    else:
+                        # Like the Hub: a lost channel is turned off and its owner told, instead of failing at every batch.
+                        logger.warning(f"⚠️ [Offers] Canal {channel_id} perdu ({e.code}) : désactivation.")
+                        for guild_id in await self.forget_channel(channel_id):
+                            await self.notify_owner(guild_id, channel_id, data["langue"])
                 except Exception as e:
                     logger.error(f"❌ [Offers] Impossible d'envoyer les nouvelles offres (Canal {channel_id}): {e}")
-                    if isinstance(e, discord.NotFound) and e.code == 10003:  # Unknown Channel: deleted for good
-                        await self.forget_channel(channel_id)
 
                 await asyncio.sleep(5.0)  # 👈 Délai crucial entre chaque serveur
 
