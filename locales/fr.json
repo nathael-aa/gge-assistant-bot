@@ -474,6 +474,7 @@
     "offres_cat_subscriptions": "Abonnements",
     "offres_cat_supersale": "Super Soldes",
     "offres_content": "Contenu :",
+    "offres_err_proprio_perm": "Salut !\nMes alertes d'offres du magasin viennent d'être désactivées sur ton serveur **{srv_name}** : je ne peux plus publier dans {channel} (salon supprimé, ou permissions manquantes : voir le salon, envoyer des messages, intégrer des liens, créer des fils de discussion publics, envoyer des messages dans les fils).\n\n*Pour éviter de spammer l'API Discord, ces alertes resteront désactivées. Merci de corriger mes permissions et de relancer </server-setup:0>.*",
     "offres_footer": "Catégorie : {cat} • GGE Assistant",
     "offres_thread_msg": "{cat_emoji} **{count} nouvelle(s) offre(s)** disponible(s) dans la catégorie **{cat}** !",
     "platform_mobile": "Mobile",
