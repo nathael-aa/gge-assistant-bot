@@ -24,6 +24,7 @@ from utils import (
     setup_embed_footer,
     surveillance_transaction,
     t,
+    track_api_outage,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -294,6 +295,8 @@ class RadarSpyMixin:
                 try:
                     r_base = await session.get(url_base, headers=req_headers, timeout=12)
                     try:
+                        if r_base.status in (200, 304):
+                            track_api_outage(self._api_down, serveur, "Radar Spy")
                         if r_base.status == 304:
                             # Unchanged: ask again after the interval the API recommended, not on every 20 s tick.
                             self.next_scan[cache_key_server] = now_ts + self.poll_intervals.get(cache_key_server, 60)
@@ -301,7 +304,8 @@ class RadarSpyMixin:
 
                         if r_base.status != 200:
                             # 429/5xx: back off instead of firing the whole scan (alliances, players, changes) every 20 s.
-                            logger.warning(f"⚠️ [Radar Spy] Check global {serveur} : HTTP {r_base.status}, pause 60 s.")
+                            problem = f"Check global {serveur} : HTTP {r_base.status}, pause 60 s"
+                            track_api_outage(self._api_down, serveur, "Radar Spy", problem)
                             self.next_scan[cache_key_server] = now_ts + 60
                             continue
 
@@ -318,7 +322,8 @@ class RadarSpyMixin:
                     finally:
                         r_base.close()
                 except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
-                    logger.warning(f"⚠️ [Radar Spy] Réseau/Timeout check global {serveur} : {fmt_net_err(e)}")
+                    problem = f"Réseau/Timeout check global {serveur} : {fmt_net_err(e)}"
+                    track_api_outage(self._api_down, serveur, "Radar Spy", problem)
                     continue
                 except Exception as e:
                     logger.error(f"❌ [Radar Spy] Erreur check global {serveur} : {fmt_net_err(e)}")

@@ -600,6 +600,20 @@ def fmt_net_err(exc: Exception) -> str:
     return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
+def track_api_outage(down: set, key: str, tag: str, problem: str | None = None) -> None:
+    """Logs an API outage once when it starts and once when it ends, not at every poll of every server.
+
+    `problem` describes the failed call; None means the call worked. `down` holds the keys failing now.
+    """
+    if problem is None:
+        if key in down:
+            down.discard(key)
+            logger.info(f"✅ [{tag}] API de nouveau joignable ({key}).")
+    elif key not in down:
+        down.add(key)
+        logger.warning(f"⚠️ [{tag}] {problem} (plus signalé jusqu'au retour de l'API).")
+
+
 def get_month_name(month_num_str, langue="fr"):
     return t(langue, f"month_{month_num_str}", defaut=month_num_str)
 

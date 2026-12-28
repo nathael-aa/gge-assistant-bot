@@ -37,6 +37,7 @@ from utils import (
     save_json_async,
     setup_embed_footer,
     t,
+    track_api_outage,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -346,6 +347,7 @@ class IlesOrageusesCog(commands.Cog):
         self.active_alerts = []
         self._saved_alerts: list = []
         self._last_edit_by_channel: dict[int, float] = {}
+        self._api_down: set[str] = set()  # "<label> <server>" failing now: logged once per outage
 
     async def _restore_active_alerts(self):
         """Reload the alerts that were still being updated before a restart (deploy, crash)."""
@@ -380,18 +382,22 @@ class IlesOrageusesCog(commands.Cog):
     storm_group = app_commands.Group(name="storm", description="Commands for the Storm Islands event")
 
     async def _fetch_storm_api(self, url: str, headers: dict, params: dict, label: str, gge_server: str) -> dict:
+        key = f"{label} {gge_server}"
         for attempt in range(2):
             try:
                 async with self.bot.session.get(url, headers=headers, params=params, timeout=18) as r:
                     if r.status == 200:
+                        track_api_outage(self._api_down, key, "Storms Alerts")
                         return await r.json()
-                    logger.warning(f"⚠️ [Storms Alerts] Code {r.status} API ({label}). Serveur: {gge_server}")
+                    problem = f"Code {r.status} API ({label}). Serveur: {gge_server}"
+                    track_api_outage(self._api_down, key, "Storms Alerts", problem)
                     return {}
             except (TimeoutError, aiohttp.ClientOSError, ConnectionResetError) as e:
                 if attempt == 0:
                     await asyncio.sleep(1.5)
                     continue
-                logger.warning(f"⚠️ [Storms Alerts] Réseau/Timeout API ({label}) pour {gge_server} : {fmt_net_err(e)}")
+                problem = f"Réseau/Timeout API ({label}) pour {gge_server} : {fmt_net_err(e)}"
+                track_api_outage(self._api_down, key, "Storms Alerts", problem)
             except Exception as e:
                 logger.error(f"❌ [Storms Alerts] Erreur API ({label}) pour {gge_server} : {fmt_net_err(e)}")
                 break

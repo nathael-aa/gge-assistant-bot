@@ -68,6 +68,7 @@ class RadarCog(commands.GroupCog, RadarSpyMixin, group_name="radar", group_descr
 
         self.etags_cache = {}
         self.next_scan = {}
+        self._api_down: set[str] = set()  # servers whose global check fails now: logged once per outage
         self.poll_intervals = {}  # last recommended_interval_seconds per server, reused after a 304
         self._serveur_courant = ""
 
