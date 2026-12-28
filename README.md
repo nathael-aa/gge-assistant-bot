@@ -61,6 +61,7 @@
 │   │   ├── __init__.py
 │   │   ├── calendar.py
 │   │   ├── i18n.py
+│   │   ├── maintenance.py
 │   │   ├── moderation.py
 │   │   └── system.py
 │   ├── radar
@@ -123,6 +124,7 @@
 │   ├── test_interaction_age.py
 │   ├── test_json_transaction.py
 │   ├── test_maintenance_alerts.py
+│   ├── test_maintenance_plan.py
 │   ├── test_offers_dead_channel.py
 │   ├── test_radar_filters.py
 │   ├── test_radar_keys.py
@@ -151,7 +153,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 85 files
+13 directories, 87 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
