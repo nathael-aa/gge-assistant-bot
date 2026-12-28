@@ -420,7 +420,11 @@ class IlesOrageusesCog(commands.Cog):
         Retourne False uniquement si le message/salon n'est plus accessible (Forbidden/NotFound).
         """
         channel_id = message.channel.id
-        wait = 1.2 - (time.monotonic() - self._last_edit_by_channel.get(channel_id, 0.0))
+        # Past 1 hour Discord allows about one edit every 5.5 s per channel. Alerts are posted 5 min ahead, so this
+        # hits the "captured" edits, often several per channel in the same minute: 633 x 429 in December 2026 at 1.2 s.
+        age_s = (discord.utils.utcnow() - discord.utils.snowflake_time(message.id)).total_seconds()
+        spacing = 6.0 if age_s > 3540 else 1.2
+        wait = spacing - (time.monotonic() - self._last_edit_by_channel.get(channel_id, 0.0))
         if wait > 0:
             await asyncio.sleep(wait)
 
