@@ -474,6 +474,7 @@
     "offres_cat_subscriptions": "Abonnements",
     "offres_cat_supersale": "Super-Angebote",
     "offres_content": "Inhalt:",
+    "offres_err_proprio_perm": "Hallo!\nMeine Warnungen für Shop-Angebote wurden gerade auf deinem Server **{srv_name}** deaktiviert: Ich kann nicht mehr in {channel} posten (Kanal gelöscht oder fehlende Berechtigungen: Kanal anzeigen, Nachrichten senden, Links einbetten, öffentliche Threads erstellen, Nachrichten in Threads senden).\n\n*Um Spamming der Discord-API zu vermeiden, bleiben diese Warnungen deaktiviert. Bitte korrigiere meine Berechtigungen und führe </server-setup:0> erneut aus.*",
     "offres_footer": "Kategorie: {cat} • GGE Assistant",
     "offres_thread_msg": "{cat_emoji} **{count} neue(s) Angebot(e)** in der Kategorie **{cat}** verfügbar!",
     "platform_mobile": "Mobil",
