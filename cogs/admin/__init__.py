@@ -6,13 +6,16 @@ from utils import MON_ID_DISCORD
 
 from .calendar import AdminCalendar
 from .i18n import AdminI18n
+from .maintenance import AdminMaintenance
 from .moderation import AdminModeration
 from .system import AdminSystem
 
 logger = logging.getLogger("GGE_Bot")
 
 
-class AdminMasterCog(AdminSystem, AdminCalendar, AdminModeration, AdminI18n, commands.Cog, name="Admin"):
+class AdminMasterCog(
+    AdminSystem, AdminMaintenance, AdminCalendar, AdminModeration, AdminI18n, commands.Cog, name="Admin"
+):
     """Panneau de Contrôle Administrateur global."""
 
     def __init__(self, bot):
@@ -21,6 +24,7 @@ class AdminMasterCog(AdminSystem, AdminCalendar, AdminModeration, AdminI18n, com
 
         # Initialisation de tous les sous-modules
         AdminSystem.__init__(self, bot)
+        AdminMaintenance.__init__(self, bot)
         AdminCalendar.__init__(self, bot)
         AdminModeration.__init__(self, bot)
         AdminI18n.__init__(self, bot)

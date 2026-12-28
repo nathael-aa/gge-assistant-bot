@@ -11,6 +11,7 @@ import observability as obs
 from utils import (
     BASE_DATA_PATH,
     CONFIG_DIR,
+    GUILDS_CONFIG_FILE,
     SUPPORTED_LANGS,
     GuardedView,
     async_json_dump,
@@ -129,6 +130,28 @@ def module_store(key: str):
         ),
         "shop": (servers / "offers_alerts.json", "guilds", ("channel_id",), ("channel_id",)),
     }[key]
+
+
+async def alert_channels() -> dict[int, str]:
+    """One alert channel per guild, the first in MODULES order, with the guild's language.
+
+    The maintenance notices go there: one message per server, not one per module.
+    """
+    pinned = await load_json_async(GUILDS_CONFIG_FILE, {}, "alert_channels")
+    channels, done = {}, set()
+    for key in MODULES:
+        path, section, drop, _ = module_store(key)
+        data = await load_json_async(path, {}, "alert_channels")
+        for guild_id, entry in (data.get(section) or {}).items():
+            if guild_id in done or not isinstance(entry, dict):  # an odd entry must not stop the maintenance
+                continue
+            value = entry.get(drop[0])
+            channel_id = (value or {}).get("channel_id") if key in HUB_CATEGORIES else value
+            if channel_id:
+                langue = (pinned.get(guild_id) or {}).get("langue") or entry.get("langue") or entry.get("lang") or "en"
+                channels[int(channel_id)] = langue
+                done.add(guild_id)
+    return channels
 
 
 async def stop_modules(guild_id: str, keys, failed: list | None = None) -> list[str]:

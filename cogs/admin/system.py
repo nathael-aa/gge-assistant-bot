@@ -13,7 +13,6 @@ from utils import (
     CONFIG_DIR,
     async_json_load,
     cache_mngr,
-    save_maintenance_async,
     t,
 )
 
@@ -73,6 +72,7 @@ class AdminSystem(commands.Cog):
             "`!reload [cogs.nom]` ➔ Recharge un module à chaud.\n"
             "`!restart` ➔ Redémarre le bot (via Docker).\n"
             "`!m` ➔ Active/Désactive le mode maintenance.\n"
+            "`!m [JJ/MM] HH:MM min` ➔ Programme une maintenance (`!m statut`, `!m annuler`).\n"
             "`!setstatus [msg]` ➔ Ajoute/retire un statut personnalisé.\n"
             "`!log [date]` ➔ Télécharge les logs système.\n"
             "`!bypass` ➔ Active/Désactive ton immunité.\n"
@@ -244,49 +244,6 @@ class AdminSystem(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [AdminSystem] Erreur dans serialize_options : {e}")
         return serialized
-
-    @commands.command(name="m", hidden=True)
-    async def toggle_maintenance(self, ctx):
-        """[CACHÉE] !m : Bascule le bot en mode maintenance."""
-
-        self.bot.maintenance_mode = not getattr(self.bot, "maintenance_mode", False)
-
-        try:
-            await save_maintenance_async(self.bot.maintenance_mode)
-        except Exception as e:
-            logger.error(f"❌ [AdminSystem] Erreur sauvegarde mode maintenance : {e}")
-            await ctx.send("❌ Impossible de sauvegarder l'état de la maintenance de façon asynchrone.")
-            return
-
-        langue = getattr(self, "admin_lang", "fr")
-
-        if self.bot.maintenance_mode:
-            msg = t(
-                langue,
-                "admin_maint_on",
-                defaut="🚧 **Mode Maintenance : 🔴 ACTIVÉ**\n*Le bot ignore toutes les commandes Slash et suspend les alertes automatiques (celles manquées ne seront pas envoyées).*",
-            )
-            await ctx.send(msg)
-            statut_maint = t("en", "bot_activity_maintenance", defaut="🛠️ Under Maintenance 🛠️")
-            activity = discord.Activity(type=discord.ActivityType.watching, name=statut_maint)
-            try:
-                await self.bot.change_presence(activity=activity, status=discord.Status.dnd)
-            except Exception as e:
-                logger.error(f"❌ [AdminSystem] Impossible de changer le statut Discord : {e}")
-                pass
-        else:
-            msg = t(
-                langue,
-                "admin_maint_off",
-                defaut="🚧 **Mode Maintenance : 🟢 DÉSACTIVÉ**\n*Le bot est de nouveau accessible à tous.*",
-            )
-            await ctx.send(msg)
-            activity = discord.Activity(type=discord.ActivityType.watching, name="/setup ➔ /help")
-            try:
-                await self.bot.change_presence(activity=activity, status=discord.Status.online)
-            except Exception as e:
-                logger.error(f"❌ [AdminSystem] Impossible de changer le statut Discord : {e}")
-                pass
 
     @commands.command(name="setstatus")
     async def setstatus(self, ctx, *, message: str = None):
