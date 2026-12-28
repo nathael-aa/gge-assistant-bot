@@ -179,7 +179,7 @@ class GGEHubCommunityCog(commands.Cog):
 
                             await proprio.send(embed=embed)
                             logger.info(
-                                f"✉️ [Hub] Embed d'alerte ({nb_modules} module(s)) envoyé à {proprio.name} ({proprio.id}) pour {guild.name}."
+                                f"✉️ [Hub] Embed d'alerte ({nb_modules} module(s)) envoyé au propriétaire {proprio.id} pour {guild.name}."
                             )
                         else:
                             logger.warning(
