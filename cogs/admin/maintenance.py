@@ -61,6 +61,7 @@ class AdminMaintenance(commands.Cog):
         self.plan: dict = {}
         self._warned: set[int] = set()
         self._lock = asyncio.Lock()
+        self._cancel = False
 
     async def cog_load(self):
         self.plan = await load_json_async(PLAN_FILE, {}, "maintenance_plan")
@@ -77,17 +78,23 @@ class AdminMaintenance(commands.Cog):
             "❌ Utilisation : `!m` (activer/désactiver), `!m [JJ/MM] HH:MM minutes` (heure de Paris), "
             "`!m statut`, `!m annuler`.\n*Une seule maintenance à la fois, et `!m` seul termine celle en cours.*"
         )
+        action = args[0].lower() if args else ""
+        if action in ("statut", "status"):
+            return await ctx.send(self._describe() if self.plan else "ℹ️ Aucune maintenance programmée.")
+        if self._lock.locked():  # the scheduler is sending notices, minutes with many servers: never make you wait
+            if action in ("annuler", "cancel") and self.plan.get("phase") == "planned":
+                self._cancel = True  # read between two notices: the sending stops, the posted ones are deleted
+                return await ctx.send(
+                    "⏳ Annulation : l'envoi des annonces s'arrête, celles déjà postées vont être supprimées."
+                )
+            return await ctx.send("⏳ Annonces en cours d'envoi : réessaie dans un instant, ou `!m annuler`.")
         async with self._lock:
             if not args:
                 return await self._toggle(ctx)
-            action = args[0].lower()
-            if action in ("statut", "status"):
-                return await ctx.send(self._describe() if self.plan else "ℹ️ Aucune maintenance programmée.")
             if action in ("annuler", "cancel"):
                 if self.plan.get("phase") not in ("planned", "announced"):
                     return await ctx.send(usage)
-                await self._close_notices(send_end=False)
-                await self._drop_plan()
+                await self._cancel_plan()
                 return await ctx.send("✅ Maintenance programmée annulée (annonces déjà postées supprimées).")
             if self.plan:
                 return await ctx.send(usage)
@@ -163,6 +170,8 @@ class AdminMaintenance(commands.Cog):
     async def _advance(self):
         if not self.plan:  # cancelled while this tick waited for the lock
             return
+        if self._cancel:
+            return await self._cancel_plan()
         phase, start, end = self.plan["phase"], self.plan["start"], self.plan["end"]
         if time.time() >= end:
             if phase == "planned":  # the bot was off the whole time: nobody was told, nothing to close
@@ -171,6 +180,8 @@ class AdminMaintenance(commands.Cog):
             return await self._finish()
         if phase == "planned" and time.time() >= start - NOTICE_LEAD_S:
             self.plan["notices"] = await self._post_notices()
+            if self._cancel:  # `!m annuler` during the sending: no maintenance, the posted notices go
+                return await self._cancel_plan()
             self.plan["phase"] = phase = "announced"
             await self._save_plan()
         if phase == "announced" and time.time() >= start:
@@ -207,6 +218,8 @@ class AdminMaintenance(commands.Cog):
         targets.setdefault(SUPPORT_CHANNEL_ID, SUPPORT_LANG)
         notices, failed = {}, 0
         for channel_id, langue in targets.items():
+            if self._cancel:
+                break
             embed = self._embed(langue, ended=False)
             await setup_embed_footer(embed, None, langue)
             try:
@@ -219,13 +232,15 @@ class AdminMaintenance(commands.Cog):
         return notices
 
     async def _close_notices(self, send_end: bool):
-        """Deletes the notices; with `send_end`, posts the end message in the same channels instead."""
+        """With `send_end`, posts the end message below each notice, kept since it says when the maintenance
+        started; without (cancelled), deletes the notices of a maintenance that will not happen."""
         ended = 0
         for channel_id, (message_id, langue) in (self.plan.get("notices") or {}).items():
             channel = self.bot.get_partial_messageable(int(channel_id))
-            with contextlib.suppress(discord.HTTPException):  # already deleted by the server's moderators
-                await channel.get_partial_message(message_id).delete()
-            if send_end:
+            if not send_end:
+                with contextlib.suppress(discord.HTTPException):  # already deleted by the server's moderators
+                    await channel.get_partial_message(message_id).delete()
+            else:
                 embed = self._embed(langue, ended=True)
                 await setup_embed_footer(embed, None, langue)
                 try:
@@ -244,12 +259,18 @@ class AdminMaintenance(commands.Cog):
         await self._drop_plan()
         logger.info("✅ [Maintenance] Maintenance programmée terminée.")
 
+    async def _cancel_plan(self):
+        await self._close_notices(send_end=False)
+        await self._drop_plan()
+        logger.info("🗑️ [Maintenance] Maintenance programmée annulée.")
+
     async def _save_plan(self):
         await save_json_async(PLAN_FILE, self.plan, indent=None)
 
     async def _drop_plan(self):
         self.plan = {}
         self._warned.clear()
+        self._cancel = False
         await self._save_plan()
 
     @commands.Cog.listener()

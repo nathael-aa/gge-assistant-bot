@@ -71,7 +71,7 @@ def test_planned_maintenance_announces_switches_and_closes(tmp_path, monkeypatch
     clock[0] = end
     asyncio.run(cog._advance())
     assert bot.maintenance_mode is False
-    assert log == [step for cid in channels for step in (("delete", cid, cid * 10), ("send", cid, 0x2ECC71))]
+    assert log == [("send", cid, 0x2ECC71) for cid in channels]  # the notices stay: they say when it started
     assert cog.plan == {} and json.loads(maint.PLAN_FILE.read_text(encoding="utf-8")) == {}
 
 
@@ -113,6 +113,63 @@ def test_alert_channels_gives_one_channel_per_server_with_its_language(tmp_path,
     pinned = tmp_path / "serveurs.json"
     pinned.write_text(json.dumps({"1": {"langue": "de"}, "2": {"langue": "fr"}}), "utf-8")
     monkeypatch.setattr(conf, "GUILDS_CONFIG_FILE", pinned)
-    monkeypatch.setattr(conf, "module_store", lambda key, real=conf.module_store: (tmp_path / real(key)[0].name, *real(key)[1:]))
+    monkeypatch.setattr(
+        conf, "module_store", lambda key, real=conf.module_store: (tmp_path / real(key)[0].name, *real(key)[1:])
+    )
 
     assert asyncio.run(conf.alert_channels()) == {11: "de", 22: "fr", 44: "cs"}  # server 2: isles before forts and shop
+
+
+def test_cancel_during_the_sending_stops_it_and_deletes_what_was_posted(tmp_path, monkeypatch):
+    start = 10_000
+    clock = [start - 60]
+    cog, bot, log = make_cog(tmp_path, monkeypatch, clock)
+    cog.plan = {"start": start, "end": start + 600, "phase": "planned"}
+    real_partial = bot.get_partial_messageable
+
+    def partial(channel_id):  # `!m annuler` arrives right after the first notice
+        channel = real_partial(channel_id)
+        send = channel.send
+
+        async def send_then_cancel(embed):
+            cog._cancel = True
+            return await send(embed)
+
+        channel.send = send_then_cancel
+        return channel
+
+    bot.get_partial_messageable = partial
+    asyncio.run(cog._advance())
+    assert log == [("send", 111, 0xE67E22), ("delete", 111, 1110)]
+    assert cog.plan == {} and bot.maintenance_mode is False and cog._cancel is False
+
+
+def test_m_answers_at_once_while_the_notices_are_being_sent(tmp_path, monkeypatch):
+    cog, _, _ = make_cog(tmp_path, monkeypatch, [0])
+    cog.plan = {"start": 10_000, "end": 10_600, "phase": "planned"}
+    ctx = SimpleNamespace(send=AsyncMock())
+
+    async def while_sending():
+        async with cog._lock:
+            for action in ("statut", "annuler"):
+                await cog.maintenance.callback(cog, ctx, action)
+
+    asyncio.run(while_sending())
+    status, cancel = (c.args[0] for c in ctx.send.await_args_list)
+    assert status.startswith("🗓️") and cancel.startswith("⏳ Annulation") and cog._cancel is True
+
+
+def test_only_a_cancel_deletes_the_notices_an_early_end_keeps_them(tmp_path, monkeypatch):
+    notices = {"111": [1110, "fr"]}
+    ctx = SimpleNamespace(send=AsyncMock())
+
+    cog, bot, log = make_cog(tmp_path, monkeypatch, [9_900])
+    cog.plan = {"start": 10_000, "end": 10_600, "phase": "announced", "notices": dict(notices)}
+    asyncio.run(cog.maintenance.callback(cog, ctx, "annuler"))
+    assert log == [("delete", 111, 1110)] and cog.plan == {}
+
+    cog, bot, log = make_cog(tmp_path, monkeypatch, [10_100])
+    bot.maintenance_mode = True
+    cog.plan = {"start": 10_000, "end": 10_600, "phase": "running", "notices": dict(notices)}
+    asyncio.run(cog.maintenance.callback(cog, ctx))  # `!m` alone: ends it early
+    assert log == [("send", 111, 0x2ECC71)] and cog.plan == {} and bot.maintenance_mode is False
