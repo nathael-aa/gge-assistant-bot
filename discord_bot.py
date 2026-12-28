@@ -146,6 +146,21 @@ def custom_log_namer(default_name):
     return default_name.replace(".log.", "_") + ".log"
 
 
+class ExpiredAutocompleteFilter(logging.Filter):
+    """Turns discord.py's ERROR + traceback for an expired autocomplete (10062) into a one-line warning.
+
+    Discord drops an autocomplete once the user types the next letter: nothing to fix, only noise in the log.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, discord.NotFound) and exc.code == 10062 and "autocomplete" in str(record.msg):
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+            record.msg = "⚠️ [Autocomplete] Expirée avant la réponse : %r (Guild: %s, User: %s)"
+            record.exc_info = record.exc_text = None
+        return True
+
+
 def _setup_logging() -> None:
     """File and console log handlers. Called from __main__ only: importing this module must not touch the disk."""
     os.makedirs("/app/logs/general", exist_ok=True)
@@ -167,6 +182,7 @@ def _setup_logging() -> None:
     # discord.py's own loggers (view errors, gateway RESUMED, rate limits) already print on the console through the
     # root handler; this only adds the log file, so those lines stop being missing from discord_bot.log.
     logging.getLogger("discord").addHandler(file_handler)
+    logging.getLogger("discord.app_commands.tree").addFilter(ExpiredAutocompleteFilter())
 
 
 # =======================================
