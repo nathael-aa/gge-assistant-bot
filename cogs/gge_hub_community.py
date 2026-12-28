@@ -970,7 +970,8 @@ class GGEHubCommunityCog(commands.Cog):
                 # Under the lock, on the fresh file, so the purges made meanwhile are kept.
                 async with hub_transaction() as data:
                     data["posted_news"] = list(dict.fromkeys(posted_news))[-500:]
-                logger.info(f"📰 [Hub] {len(articles_a_publier)} actualités envoyées et traduites.")
+                titres = " | ".join(art["title"] for art in articles_a_publier)
+                logger.info(f"📰 [Hub] {len(articles_a_publier)} actualités envoyées et traduites : {titres}")
 
             elif needs_silent_save:
                 async with hub_transaction() as data:
