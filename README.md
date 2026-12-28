@@ -107,6 +107,7 @@
 │   ├── check_emojis.py
 │   └── check_locales.py
 ├── tests
+│   ├── test_autocomplete_log.py
 │   ├── test_calendar_year.py
 │   ├── test_catalog_diff.py
 │   ├── test_clickhouse_buffer.py
@@ -133,6 +134,7 @@
 │   ├── test_security_hardening.py
 │   ├── test_server_config.py
 │   ├── test_storm_active_alerts.py
+│   ├── test_storm_edit_spacing.py
 │   ├── test_target_search.py
 │   ├── test_view_timeout.py
 │   └── test_vote_webhook.py
@@ -149,7 +151,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 83 files
+13 directories, 85 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
