@@ -139,7 +139,6 @@ class ScanServeursCog(commands.Cog):
         self, session: aiohttp.ClientSession, server: str, index_actuel: int, total_serveurs: int
     ) -> tuple[dict, float] | None:
         """Scanne un serveur complet en utilisant les curseurs (Pagination Keyset)."""
-        logger.info(f"🔍 [Scanner] DÉMARRAGE [{index_actuel}/{total_serveurs}] : {server}")
         start_time = asyncio.get_event_loop().time()
 
         obs_stats = {"pages_ok": 0, "pages_failed": 0, "http_429": 0, "http_errors": 0, "backoff_total_s": 0}
@@ -217,10 +216,8 @@ class ScanServeursCog(commands.Cog):
             await asyncio.sleep(0.5)
 
         duration = round(asyncio.get_event_loop().time() - start_time, 2)
-        logger.info(
-            f"✅ [Scanner] FINI [{index_actuel}/{total_serveurs}] : {server} | "
-            f"{len(all_players)} joueurs récupérés en {duration}s ({pages_count} reqs)"
-        )
+        # Per server: debug only, the routine logs one summary line (ClickHouse keeps each scan's stats).
+        logger.debug(f"✅ [Scanner] FINI : {server} | {len(all_players)} joueurs en {duration}s ({pages_count} reqs)")
 
         alliances_uniques = {p["alliance"] for p in all_players.values() if p.get("alliance") != "Sans alliance"}
         obs.record_scan_run(
@@ -302,7 +299,7 @@ class ScanServeursCog(commands.Cog):
                 dirs_to_remove = date_dirs[:-3]
                 for d in dirs_to_remove:
                     shutil.rmtree(d)
-                    logger.info(f"🧹 [Scanner] Nettoyage : dossier obsolète {d.name} supprimé pour {serveur}.")
+                    logger.debug(f"🧹 [Scanner] Nettoyage : dossier obsolète {d.name} supprimé pour {serveur}.")
         except Exception as e:
             logger.error(f"❌ [Scanner] Erreur lors du nettoyage des vieux scans pour {serveur} : {e}")
 
@@ -323,6 +320,7 @@ class ScanServeursCog(commands.Cog):
             if result:
                 players, duration = result
                 await asyncio.to_thread(self.save_results, players, duration, server_name)
+                logger.info(f"✅ [Scanner] FINI : {server_name} | {len(players)} joueurs récupérés en {duration}s")
                 return True
             return False
         except Exception as e:
@@ -345,6 +343,7 @@ class ScanServeursCog(commands.Cog):
         try:
             servers_to_scan = await self.get_active_servers()
             total_serveurs = len(servers_to_scan)
+            started, nb_players, failed = asyncio.get_event_loop().time(), 0, []
 
             for index_actuel, srv in enumerate(servers_to_scan, start=1):
                 try:
@@ -353,7 +352,11 @@ class ScanServeursCog(commands.Cog):
                     if result:
                         players, duration = result
                         await asyncio.to_thread(self.save_results, players, duration, srv)
+                        nb_players += len(players)
+                    else:
+                        failed.append(srv)
                 except Exception as e:
+                    failed.append(srv)
                     # One server's failure (full disk, unexpected field) must not leave the others stale for 6 h.
                     logger.error(f"❌ [Scanner] Échec du scan de {srv} : {e}\n{traceback.format_exc()}")
                     obs.record_error(
@@ -361,6 +364,14 @@ class ScanServeursCog(commands.Cog):
                     )
 
                 await asyncio.sleep(1)
+
+            minutes, seconds = divmod(round(asyncio.get_event_loop().time() - started), 60)
+            joueurs = f"{nb_players:,}".replace(",", " ")
+            summary = (
+                f"✅ [Scanner] Routine terminée : {total_serveurs - len(failed)}/{total_serveurs} serveurs scannés, "
+                f"{joueurs} joueurs en {minutes} min {seconds:02d} s"
+            )
+            logger.info(summary + (f". Échecs : {', '.join(failed)}." if failed else "."))
 
             await self.send_discord_alert(
                 "✅ Multi-Scan Terminé",

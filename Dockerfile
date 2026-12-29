@@ -26,6 +26,10 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt && \
 # 3. Copier le reste des scripts en attribuant directement la propriété à l'utilisateur 1001
 COPY --chown=1001:1001 . .
 
+# Commit of the build, logged at startup: tells which version prod runs. Last, so it never busts the cache above.
+ARG GIT_SHA=local
+ENV GIT_SHA=$GIT_SHA
+
 # 4. Basculer sur l'utilisateur sécurisé (doit correspondre au docker-compose)
 USER 1001
 

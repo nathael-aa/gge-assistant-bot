@@ -444,7 +444,8 @@ class GGEAssistantBot(commands.Bot):
     # =======================================
     async def on_ready(self):
         charger_langues()
-        logger.info(f"✅ [Bot] Bot connecté en tant que {self.user} (ID: {self.user.id})")
+        commit = os.getenv("GIT_SHA", "local")[:7]
+        logger.info(f"✅ [Bot] Bot connecté en tant que {self.user} (ID: {self.user.id}) | commit {commit}")
         logger.info("🟢 [Bot] Démarrage du système de logs...")
 
         # ==========================================
@@ -1293,11 +1294,15 @@ class GGEAssistantBot(commands.Bot):
 
             url = f"https://top.gg/api/bots/{self.user.id}/stats"
             headers = {"Authorization": f"Bearer {self.topgg_token}"}
-            payload = {"server_count": len(self.guilds)}
+            count = len(self.guilds)
+            payload = {"server_count": count}
 
             async with self.session.post(url, headers=headers, json=payload, timeout=10) as r:
                 if r.status == 200:
-                    logger.info(f"📈 [Top.gg] Compteur de serveurs mis à jour : {len(self.guilds)} serveurs.")
+                    # Posted every 30 min, logged only when the count moved: the same line 48 times a day hid the rest.
+                    if count != getattr(self, "_topgg_logged_count", None):
+                        logger.info(f"📈 [Top.gg] Compteur de serveurs mis à jour : {count} serveurs.")
+                        self._topgg_logged_count = count
                 else:
                     logger.error(f"❌ [Top.gg] Échec de la mise à jour des stats ({r.status}).")
         except Exception as e:
