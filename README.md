@@ -134,6 +134,7 @@
 │   ├── test_rival_alert.py
 │   ├── test_scan_partial.py
 │   ├── test_scan_save.py
+│   ├── test_scan_summary.py
 │   ├── test_security_hardening.py
 │   ├── test_server_config.py
 │   ├── test_storm_active_alerts.py
@@ -154,7 +155,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 88 files
+13 directories, 89 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
