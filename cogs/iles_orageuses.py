@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
+from cogs.soutien import count_post
 from emojis import emo
 from utils import (
     SERVEURS_DIR,
@@ -1518,6 +1519,7 @@ class IlesOrageusesCog(commands.Cog):
 
                                 try:
                                     sent_msg = await self._send_with_retry(channel, content=msg_content, embed=embed)
+                                    count_post(channel, "isles")
                                     obs.record_alert(
                                         source="storm_islands",
                                         alert_type="respawn",
@@ -1602,6 +1604,7 @@ class IlesOrageusesCog(commands.Cog):
                                         sent_msg = await self._send_with_retry(
                                             fort_channel, content=msg_content, embed=embed
                                         )
+                                        count_post(fort_channel, "forts")
                                         self.active_alerts.append(
                                             {
                                                 "type": "fort",

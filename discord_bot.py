@@ -381,6 +381,7 @@ class GGEAssistantBot(commands.Bot):
             "cogs.radar",
             "cogs.roue_richesses",
             "cogs.scan_serveurs",
+            "cogs.soutien",
         ]
         for ext in extensions:
             try:

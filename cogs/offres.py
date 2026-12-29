@@ -7,6 +7,7 @@ import discord
 from discord.ext import commands, tasks
 
 import observability as obs
+from cogs.soutien import count_post
 from utils import (
     CONFIG_DIR,
     async_json_dump,
@@ -165,6 +166,7 @@ class OffersCog(commands.Cog):
                 content=msg_text,
                 allowed_mentions=allowed_mentions,
             )
+            count_post(channel, "offers")
             thread = await parent_msg.create_thread(name=f"{cat_emoji} {cat_name} Offers", auto_archive_duration=1440)
 
             for i in range(0, len(embeds), 10):

@@ -9,6 +9,7 @@ import discord
 from discord.ext import tasks
 
 import observability as obs
+from cogs.soutien import count_post
 from emojis import emo
 from utils import (
     CONFIG_DIR,
@@ -188,6 +189,7 @@ class RadarSpyMixin:
                             embed=embed,
                             allowed_mentions=discord.AllowedMentions(everyone=True, roles=True),
                         )
+                        count_post(channel, "radar")
                         break
                     except (discord.Forbidden, discord.NotFound):
                         raise

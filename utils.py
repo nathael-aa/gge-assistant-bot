@@ -514,6 +514,8 @@ class GgeTrackerLinkView(discord.ui.View):
 
 
 SUPPORT_INVITE_URL = "https://discord.gg/zrrhxp6wDj"
+TOPGG_VOTE_URL = "https://top.gg/bot/1472309793065533493/vote"
+TOPGG_REVIEW_URL = "https://top.gg/bot/1472309793065533493#reviews"
 
 
 class SupportLinkView(discord.ui.View):
@@ -559,8 +561,7 @@ async def prompt_vote_if_lucky(interaction: discord.Interaction, probability_per
     if random.randint(1, 100) > probability_percent:
         return
 
-    vote_url = "https://top.gg/bot/1472309793065533493/vote"
-    review_url = "https://top.gg/bot/1472309793065533493#reviews"
+    vote_url, review_url = TOPGG_VOTE_URL, TOPGG_REVIEW_URL
 
     btn_vote_lbl = t(langue, "vote_prompt_btn", defaut="Voter (1 clic)")
     btn_review_lbl = t(langue, "review_prompt_btn", defaut="Laisser un avis")

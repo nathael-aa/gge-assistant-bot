@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 from discord.ext import commands, tasks
 
 import observability as obs
+from cogs.soutien import count_post, support_view
 from utils import (
     SERVEURS_DIR,
     json_transaction,
@@ -311,8 +312,12 @@ class GGEHubCommunityCog(commands.Cog):
 
         try:
             message = await channel.send(
-                content=ping_content, embed=embed, allowed_mentions=discord.AllowedMentions(everyone=True, roles=True)
+                content=ping_content,
+                embed=embed,
+                view=support_view(langue),
+                allowed_mentions=discord.AllowedMentions(everyone=True, roles=True),
             )
+            count_post(channel, "news")
 
             if article["type"] == "patchnotes" and final_full_md:
                 try:

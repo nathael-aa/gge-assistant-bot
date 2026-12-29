@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import observability as obs
+from cogs.soutien import count_post, support_view
 from emojis import emo
 from utils import (
     EVENT_MAPPING,
@@ -605,6 +606,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
 
                                 try:
                                     await channel.send(embed=embed_start)
+                                    count_post(channel, "events")
                                     obs.record_alert(
                                         source="calendar",
                                         alert_type="start",
@@ -700,6 +702,7 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
 
                                 try:
                                     await channel.send(embed=embed_end)
+                                    count_post(channel, "events")
                                     obs.record_alert(
                                         source="calendar",
                                         alert_type="end",
@@ -757,7 +760,8 @@ class CalendrierCog(commands.GroupCog, group_name="calendar", group_description=
                                                 if embed_rapport:
                                                     await setup_embed_footer(embed_rapport, None, langue)
                                                     try:
-                                                        await channel.send(embed=embed_rapport)
+                                                        await channel.send(embed=embed_rapport, view=support_view(langue))
+                                                        count_post(channel, "reports")
                                                     except (discord.Forbidden, discord.NotFound):
                                                         break
                                                     except Exception as req_e:
