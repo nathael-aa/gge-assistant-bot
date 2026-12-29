@@ -84,7 +84,8 @@
 │   ├── kingdoms_league.py
 │   ├── offres.py
 │   ├── roue_richesses.py
-│   └── scan_serveurs.py
+│   ├── scan_serveurs.py
+│   └── soutien.py
 ├── database
 │   ├── grafana
 │   │   ├── explorer.json
@@ -137,6 +138,7 @@
 │   ├── test_scan_summary.py
 │   ├── test_security_hardening.py
 │   ├── test_server_config.py
+│   ├── test_soutien.py
 │   ├── test_storm_active_alerts.py
 │   ├── test_storm_edit_spacing.py
 │   ├── test_target_search.py
@@ -155,7 +157,7 @@
 ├── ruff.toml
 └── utils.py
 
-13 directories, 89 files
+13 directories, 91 files
 ```
 <!-- TREE-END -->
 *(This section is auto-updated via GitHub Actions)*
