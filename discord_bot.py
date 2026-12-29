@@ -21,7 +21,7 @@ from aiohttp import web
 from discord.ext import commands, tasks
 
 import observability as obs
-from cogs.iles_orageuses import storm_transaction
+from cogs.iles_orageuses import load_storm_config
 from emojis import sync_and_load_emojis
 from utils import (
     BASE_DATA_PATH,
@@ -1131,38 +1131,36 @@ class GGEAssistantBot(commands.Bot):
                     notices = []  # (channel or user, embed): sent one per second once the catalog is saved
                     for name in nouveau_servers_info:
                         # ==========================================
-                        # 🧹 NETTOYAGE DES ABONNEMENTS TEMPÊTES
+                        # ⏸️ PAUSE DES ALERTES TEMPÊTES
                         # ==========================================
                         if name in to_clean["storm"]:
+                            # Paused, never deleted: GGE-Tracker may only have lost its account there for a while.
+                            # The alert loop skips the server until the catalog turns storms back on.
                             try:
-                                # Read, remove and write under the lock, so a /storm setup in between is not overwritten.
-                                async with storm_transaction() as storm_data:
-                                    guilds_to_remove = [
-                                        (gid, config)
-                                        for gid, config in storm_data.get("guilds", {}).items()
-                                        if config.get("gge_server") == name
-                                    ]
-                                    for gid, _ in guilds_to_remove:
-                                        del storm_data["guilds"][gid]
-                                if guilds_to_remove:
+                                paused_guilds = [
+                                    config
+                                    for config in (await load_storm_config()).get("guilds", {}).values()
+                                    if config.get("gge_server") == name
+                                ]
+                                if paused_guilds:
                                     logger.info(
-                                        f"🧹 [XML Sync] Nettoyage : {len(guilds_to_remove)} serveurs Discord désabonnés du radar tempête pour {name}."
+                                        f"⏸️ [XML Sync] Alertes tempêtes en pause pour {len(paused_guilds)} serveurs Discord sur {name}."
                                     )
 
-                                    for gid, config in guilds_to_remove:
+                                    for config in paused_guilds:
                                         langue_serveur = config.get("langue", "fr")
                                         titre = t(
                                             langue_serveur,
-                                            "bot_alert_module_disabled_title",
-                                            defaut="⚠️ Fin des alertes Tempêtes",
+                                            "bot_alert_module_paused_title",
+                                            defaut="⚠️ Storm Alerts Paused",
                                         )
                                         desc = t(
                                             langue_serveur,
-                                            "bot_alert_module_disabled_desc",
+                                            "bot_alert_module_paused_desc",
                                             server=name,
-                                            defaut=f"Le serveur de jeu **{name}** ne gère plus les îles orageuses (ou a été désactivé par GGE-Tracker). Les alertes automatiques ont été désactivées pour ce salon.",
+                                            defaut=f"GGE-Tracker no longer provides Storm Islands data for the game server **{name}**, so the alerts in this channel are paused.\nYour settings are kept: the alerts will resume on their own once GGE-Tracker supports this server again.",
                                         )
-                                        embed = discord.Embed(title=titre, description=desc, color=discord.Color.red())
+                                        embed = discord.Embed(title=titre, description=desc, color=discord.Color.orange())
 
                                         # A storm config has one channel per alert type, not a single "channel_id".
                                         for channel_id in {
@@ -1179,7 +1177,7 @@ class GGEAssistantBot(commands.Bot):
                                             except Exception:
                                                 pass
                             except Exception as e:
-                                logger.error(f"❌ [XML Sync] Erreur nettoyage tempêtes pour {name} : {e}")
+                                logger.error(f"❌ [XML Sync] Erreur pause tempêtes pour {name} : {e}")
 
                         # ==========================================
                         # 🧹 NETTOYAGE DES SESSIONS FORTERESSES

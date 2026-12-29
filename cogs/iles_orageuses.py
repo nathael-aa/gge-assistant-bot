@@ -33,6 +33,7 @@ from utils import (
     get_server_config,
     joueur_autocomplete,
     json_transaction,
+    load_configuration_async,
     load_json_async,
     prompt_vote_if_lucky,
     save_json_async,
@@ -1361,9 +1362,12 @@ class IlesOrageusesCog(commands.Cog):
             servers_to_check = {}
             needs_isles = set()
             needs_forts = set()
+            servers_info = (await load_configuration_async()).get("servers_info", {})
 
             for guild_id_str, config in guilds_config.items():
                 gge_server = config.get("gge_server", "E4K_FR1")
+                if servers_info.get(gge_server, {}).get("storm") is False:
+                    continue  # paused: GGE-Tracker has no storm data there now, the settings wait for its return
 
                 if gge_server not in servers_to_check:
                     servers_to_check[gge_server] = []
