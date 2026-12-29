@@ -12,6 +12,19 @@ from pathlib import Path
 LOCALES_DIR = Path(__file__).resolve().parent.parent / "locales"
 SOURCE_LOCALE = "en"
 PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
+# Left out of Crowdin on purpose (brand names, placeholders only): they show the English text, so they count
+# as translated. Without this, every run warned of 99.1% coverage and a really missing key went unnoticed.
+NO_TRANSLATION = {
+    "btn_api",
+    "btn_discord",
+    "cmd_disc_generalsforum_title",
+    "cmd_disc_gge_tracker_title",
+    "cmd_disc_ranking_title",
+    "ev_alli_title",
+    "fort_field_name",
+    "fort_verify_field_name",
+    "rad_list_filter_active",
+}
 
 
 def load_json_strict(path: Path) -> tuple[dict[str, str] | None, list[str]]:
@@ -146,7 +159,9 @@ def main() -> int:
                 gh_error(rel_path, f"Placeholders invalides dans '{key}' ({'; '.join(parts)})")
                 file_errors += 1
 
-        translated = sum(1 for k in en_data if isinstance(data.get(k), str) and data[k].strip())
+        translated = sum(
+            1 for k in en_data if k in NO_TRANSLATION or (isinstance(data.get(k), str) and data[k].strip())
+        )
         missing_count = total_keys - translated
         coverage = (translated / total_keys * 100.0) if total_keys else 100.0
         obsolete_keys = sorted(set(data) - set(en_data))
