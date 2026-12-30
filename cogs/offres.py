@@ -19,6 +19,7 @@ from utils import (
     save_json_async,
     setup_embed_footer,
     t,
+    track_api_outage,
 )
 
 logger = logging.getLogger("GGE_Bot")
@@ -46,12 +47,32 @@ CAT_COLORS = {
 }
 
 
+def offers_group(prefs: dict) -> tuple[str, int, str]:
+    """The store a guild follows, as (gge-server header, legendary level, cache key).
+
+    The catalog differs per game (GGE or E4K) and legendary profile, not per server: one call serves a whole group.
+    """
+    leg = 950 if prefs.get("legendary", 0) > 0 else 0
+    if prefs.get("gge_server", "E4K_FR1").startswith("E4K_"):
+        return "E4K_FR1", leg, f"70_{leg}"  # the cache key from before GGE got its own catalog
+    return "FR1", leg, f"empire_70_{leg}"
+
+
+def cat_offers(catalog: dict, cat_key: str, ids: set | None = None) -> list:
+    """The offers of one category of a GGE-Tracker catalog, only those of `ids` when given."""
+    section = catalog.get(cat_key)
+    offers = section.get("data", {}).get("offers", []) if isinstance(section, dict) else []
+    return offers if ids is None else [o for o in offers if str(o.get("id")) in ids]
+
+
 class OffersCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.servers_dir = CONFIG_DIR.parent / "serveurs"
         self.alerts_file = self.servers_dir / "offers_alerts.json"
         self.cache_file = self.servers_dir / "offers_cache.json"
+        self.etags: dict[str, str] = {}  # per cache key: GGE-Tracker answers 304 while the catalog is unchanged
+        self.api_down: set[str] = set()
 
     async def cog_load(self):
         os.makedirs(self.servers_dir, exist_ok=True)
@@ -69,9 +90,9 @@ class OffersCog(commands.Cog):
         cleaned = cleaned.replace("embl?me", "emblème").replace("B?atrice", "Béatrice").replace("?norme", "énorme")
         return html.unescape(cleaned)
 
-    def build_offer_embed(self, offer: dict, category_key: str, langue: str = "en") -> discord.Embed:
+    def build_offer_embed(self, offer: dict, category_key: str, langue: str = "en", priced_in: str = "EUR") -> discord.Embed:
         price_raw = offer.get("price", 0)
-        curr = offer.get("currencyCode", "EUR")
+        curr = offer.get("currencyCode") or priced_in  # null on subscriptions, though priced like the catalog
 
         cat_emoji, cat_name_en = CAT_MAPPING.get(category_key, ("🛒", "New Offer"))
         cat_name = t(langue, f"offres_cat_{category_key}", defaut=cat_name_en)
@@ -89,8 +110,9 @@ class OffersCog(commands.Cog):
             else:
                 price_str = "🎁 **FREE GIFT!**"
         else:
-            price_val = price_raw if curr in ["JPY", "KRW"] else price_raw / 100
-            price_str = f"💰 **{price_val:,.2f} {curr}**"
+            # GGE-Tracker gives every price in hundredths, JPY and KRW included (1610000 JPY = 16,100 JPY).
+            decimals = 0 if curr in ("JPY", "KRW") else 2
+            price_str = f"💰 **{price_raw / 100:,.{decimals}f} {curr}**"
             color = CAT_COLORS.get(category_key, discord.Color.gold())
 
         embed = discord.Embed(title=f"{cat_emoji} {name}", description=price_str, color=color)
@@ -179,8 +201,8 @@ class OffersCog(commands.Cog):
 
     async def initialize_silent_cache(self, guild_id: str, prefs: dict):
         """Récupère silencieusement les ID des offres actuelles pour ne pas les reposter au premier scan."""
-        headers = await get_api_headers()
-        leg = 950 if prefs.get("legendary", 0) > 0 else 0
+        server, leg, param_key = offers_group(prefs)
+        headers = await get_api_headers(custom_server=server)
         url = f"https://api.gge-tracker.com/api/v1/offers?locale=en&currency=EUR&level=70&legendaryLevel={leg}"
 
         try:
@@ -193,7 +215,6 @@ class OffersCog(commands.Cog):
             return
 
         cache = await load_json_async(self.cache_file, {}, "load_offers_cache")
-        param_key = f"70_{leg}"
         if param_key not in cache:
             cache[param_key] = {}
 
@@ -216,6 +237,22 @@ class OffersCog(commands.Cog):
 
         if cache_modified:
             await save_json_async(self.cache_file, cache, ensure_ascii=False)
+
+    async def fetch_version(self, server: str, leg: int, locale: str, currency: str) -> tuple[dict, str] | None:
+        """(catalog, currency it is priced in) in one language and currency, or None when GGE-Tracker does not give it.
+
+        The currency is EUR while GGE-Tracker has not learned the prices of the one asked for yet.
+        """
+        url = f"https://api.gge-tracker.com/api/v1/offers?locale={locale}&currency={currency}&level=70&legendaryLevel={leg}"
+        try:
+            async with self.bot.session.get(url, headers=await get_api_headers(custom_server=server), timeout=10) as r:
+                if r.status == 200:
+                    return await r.json(), r.headers.get("X-Offers-Currency", currency)
+                problem = f"code {r.status}"
+        except Exception as e:
+            problem = type(e).__name__
+        logger.warning(f"⚠️ [Offers] Offres {locale}/{currency} indisponibles ({problem}) : envoi en anglais et en euros.")
+        return None
 
     async def forget_channel(self, channel_id: int) -> list[str]:
         """Drop the offer alerts of a deleted or unreachable channel and return the guilds dropped.
@@ -264,9 +301,10 @@ class OffersCog(commands.Cog):
         except Exception as e:
             logger.error(f"❌ [Offers] Impossible d'avertir le propriétaire du serveur {guild_id} : {e}")
 
-    @tasks.loop(hours=12)
+    # GGE-Tracker reads the store at most every 30 minutes: asking more often would only get the same catalog.
+    @tasks.loop(minutes=30)
     async def offers_tracker_task(self):
-        """Scans GGE-Tracker every 12 hours. Envois espacés pour éviter le rate-limit Discord."""
+        """Scans GGE-Tracker every 30 minutes. Envois espacés pour éviter le rate-limit Discord."""
         try:
             await self._track_offers()
         except Exception as e:
@@ -286,40 +324,42 @@ class OffersCog(commands.Cog):
 
         cache = await load_json_async(self.cache_file, {}, "load_offers_cache")
 
-        groups = {0: [], 950: []}
+        groups = {}
         for guild_id, prefs in configs.items():
-            leg = 950 if prefs.get("legendary", 0) > 0 else 0
-            groups[leg].append((guild_id, prefs))
+            groups.setdefault(offers_group(prefs), []).append((guild_id, prefs))
 
-        headers = await get_api_headers()
         cache_modified = False
+        fresh_etags = {}
 
-        for leg_val, guilds in groups.items():
-            if not guilds:
-                continue
-
+        for (server, leg_val, param_key), guilds in groups.items():
             url = f"https://api.gge-tracker.com/api/v1/offers?locale=en&currency=EUR&level=70&legendaryLevel={leg_val}"
-            param_key = f"70_{leg_val}"
+            headers = await get_api_headers(custom_server=server)
+            if param_key in self.etags:
+                headers["If-None-Match"] = self.etags[param_key]
 
             try:
                 async with self.bot.session.get(url, headers=headers, timeout=10) as r:
+                    if r.status == 304:
+                        track_api_outage(self.api_down, param_key, "Offers")
+                        continue  # same catalog as the last call: nothing new to post
                     if r.status != 200:
+                        track_api_outage(self.api_down, param_key, "Offers", f"Code {r.status} API ({param_key})")
                         continue
                     api_data = await r.json()
+                    etag = r.headers.get("ETag")
             except Exception as e:
-                logger.error(f"❌ [Offers] Tracker - Erreur HTTP pour le groupe {param_key} : {e}")
+                track_api_outage(self.api_down, param_key, "Offers", f"Erreur HTTP ({param_key}) : {type(e).__name__}")
                 continue
+            track_api_outage(self.api_down, param_key, "Offers")
 
             if param_key not in cache:
                 cache[param_key] = {}
 
             channel_deliveries = {}
+            new_by_cat = {}
 
             for cat_key in CAT_MAPPING.keys():
-                if cat_key not in api_data or not isinstance(api_data[cat_key], dict):
-                    continue
-
-                offers = api_data[cat_key].get("data", {}).get("offers", [])
+                offers = cat_offers(api_data, cat_key)
                 if not offers:
                     continue
 
@@ -336,28 +376,39 @@ class OffersCog(commands.Cog):
                 if new_ids:
                     cache[param_key][cat_key] = list(current_ids)
                     cache_modified = True
-
-                    new_offers = [o for o in offers if str(o.get("id")) in new_ids]
-
-                    for guild_id, prefs in guilds:
-                        if cat_key in prefs.get("categories", []):
-                            # /server-setup keeps the guild entry but drops channel_id when the shop step is disabled.
-                            c_id = prefs.get("channel_id")
-                            if not c_id:
-                                continue
-                            langue = prefs.get("lang", "en")
-                            cat_embeds = [self.build_offer_embed(o, cat_key, langue) for o in new_offers]
-
-                            if c_id not in channel_deliveries:
-                                channel_deliveries[c_id] = {
-                                    "categories": {},
-                                    "ping_role": prefs.get("ping_role"),
-                                    "langue": langue,
-                                }
-                            channel_deliveries[c_id]["categories"][cat_key] = cat_embeds
+                    new_by_cat[cat_key] = new_ids
 
             if getattr(self.bot, "maintenance_mode", False):
-                channel_deliveries = {}  # Maintenance: offers are cached as seen, not announced later
+                new_by_cat = {}  # Maintenance: offers are cached as seen, not announced later
+            # The offer ids are the same in every language and currency: the other versions are only asked for
+            # when there is something new, once per language and currency the guilds of this group use.
+            catalogs = {("en", "EUR"): (api_data, "EUR")}
+            for guild_id, prefs in guilds:
+                # /server-setup keeps the guild entry but drops channel_id when the shop step is disabled.
+                c_id = prefs.get("channel_id")
+                cats = [cat_key for cat_key in prefs.get("categories", []) if cat_key in new_by_cat]
+                if not c_id or not cats:
+                    continue
+                langue = prefs.get("lang", "en")
+                version = (langue, prefs.get("currency", "EUR"))
+                if version not in catalogs:
+                    catalogs[version] = await self.fetch_version(server, leg_val, *version) or (api_data, "EUR")
+                delivery = channel_deliveries.setdefault(
+                    c_id, {"categories": {}, "ping_role": prefs.get("ping_role"), "langue": langue}
+                )
+                for cat_key in cats:
+                    ids = new_by_cat[cat_key]
+                    catalog, priced_in = catalogs[version]
+                    new_offers = cat_offers(catalog, cat_key, ids)
+                    if not new_offers:  # the store changed between the two calls: the English euro version then
+                        new_offers, priced_in = cat_offers(api_data, cat_key, ids), "EUR"
+                    delivery["categories"][cat_key] = [
+                        self.build_offer_embed(o, cat_key, langue, priced_in) for o in new_offers
+                    ]
+
+            if etag:
+                fresh_etags[param_key] = etag
+
             # Délai entre les envois vers différents salons pour éviter de surcharger l'API Discord
             for channel_id, data in channel_deliveries.items():
                 try:
@@ -386,6 +437,7 @@ class OffersCog(commands.Cog):
 
         if cache_modified:
             await save_json_async(self.cache_file, cache, ensure_ascii=False)
+        self.etags.update(fresh_etags)  # only once saved: a 304 must never skip offers the cache file lacks
 
     @offers_tracker_task.before_loop
     async def before_tracker(self):

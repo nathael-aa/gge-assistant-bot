@@ -45,6 +45,8 @@ CAT_MAPPING = {
     "cashoffers": ("🛒", "Classic Offers"),
     "subscriptions": ("📜", "Subscriptions"),
 }
+# The currencies GGE-Tracker prices offers in (its /offers docs).
+CURRENCIES = ("EUR", "USD", "GBP", "BRL", "TRY", "PLN", "CZK", "HUF", "RON", "SEK", "AUD", "JPY", "KRW", "INR", "SAR", "AED", "TWD")
 
 
 # ===========================================
@@ -221,6 +223,7 @@ async def read_current(guild) -> dict:
             settings["min_level"] = int(entry.get("fort_min_level") or 70)
         elif key == "shop":
             settings["profile"] = int(entry.get("legendary", 950))
+            settings["currency"] = entry.get("currency", "EUR")
             settings["categories"] = list(entry.get("categories") or ["promos"])
         current[key] = settings
     return current
@@ -254,6 +257,7 @@ class ServerSetupWizard(GuardedView):
             "shop": {
                 "channel_id": None,
                 "profile": 950,
+                "currency": "EUR",
                 "ping_role": None,
                 "categories": ["promos"],
                 "disabled": False,
@@ -565,25 +569,34 @@ class ServerSetupWizard(GuardedView):
             "shop", t(self.lang, "wizard_sel_shop_chan", defaut="Select the Shop Offers & Gifts channel...")
         )
 
-        profile = str(self.data["shop"]["profile"])
-        prof_sel = discord.ui.Select(
-            placeholder=t(self.lang, "wizard_sel_shop_prof", defaut="Player profile for offers..."),
-            options=[
-                discord.SelectOption(label=label, value=value, default=value == profile)
-                for label, value in (
-                    (t(self.lang, "wizard_prof_leg", defaut="Legendary (Level 70 / LL 950+)"), "950"),
-                    (t(self.lang, "wizard_prof_norm", defaut="Normal (Level 70 / No LL)"), "0"),
-                )
-            ],
+        currency = self.data["shop"]["currency"]
+        cur_sel = discord.ui.Select(
+            placeholder=t(self.lang, "wizard_sel_shop_currency", defaut="Currency of the offer prices..."),
+            options=[discord.SelectOption(label=code, value=code, default=code == currency) for code in CURRENCIES],
             row=1,
         )
 
-        async def prof_cb(interaction: discord.Interaction):
-            self.data["shop"]["profile"] = int(prof_sel.values[0])
+        async def cur_cb(interaction: discord.Interaction):
+            self.data["shop"]["currency"] = cur_sel.values[0]
             await interaction.response.defer()
 
-        prof_sel.callback = prof_cb
-        self.add_item(prof_sel)
+        cur_sel.callback = cur_cb
+        self.add_item(cur_sel)
+
+        # A toggle button, not a menu: a Discord message holds 5 rows and the currency menu took the profile's row.
+        if self.data["shop"]["profile"] == 950:
+            prof_label = t(self.lang, "wizard_prof_leg", defaut="Legendary (Level 70 / LL 950+)")
+        else:
+            prof_label = t(self.lang, "wizard_prof_norm", defaut="Normal (Level 70 / No LL)")
+        prof_btn = discord.ui.Button(label=f"🔁 {prof_label}", style=discord.ButtonStyle.secondary, row=4)
+
+        async def prof_cb(interaction: discord.Interaction):
+            self.data["shop"]["profile"] = 0 if self.data["shop"]["profile"] == 950 else 950
+            self.setup_current_step()  # rebuilt from self.data: the other menus keep what was picked
+            await interaction.response.edit_message(view=self)
+
+        prof_btn.callback = prof_cb
+        self.add_item(prof_btn)
 
         self._add_role_select("shop", row=2)
 
@@ -742,7 +755,7 @@ class ServerSetupWizard(GuardedView):
                 t(
                     self.lang,
                     "wizard_shop_desc",
-                    defaut="Select the channel, player profile, ping role, and categories for shop alerts.",
+                    defaut="Select the channel, price currency, ping role and categories for shop alerts. The profile button switches between Legendary and Normal offers.",
                 ),
             ),
         }
@@ -985,12 +998,14 @@ class ServerSetupWizard(GuardedView):
                 elif self.data["shop"]["channel_id"]:
                     alerts_data["guilds"][guild_id]["channel_id"] = self.data["shop"]["channel_id"]
                     alerts_data["guilds"][guild_id]["legendary"] = self.data["shop"]["profile"]
+                    alerts_data["guilds"][guild_id]["currency"] = self.data["shop"]["currency"]
                     alerts_data["guilds"][guild_id]["categories"] = self.data["shop"]["categories"]
                     alerts_data["guilds"][guild_id]["ping_role"] = self.format_ping(self.data["shop"]["ping_role"])
 
                     c = self.guild.get_channel(self.data["shop"]["channel_id"])
                     prof_label = "LL 950+" if self.data["shop"]["profile"] == 950 else "Normal (LL 0)"
-                    recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`)")
+                    currency = self.data["shop"]["currency"]
+                    recap.append(f"• **Shop Offers:** {c.mention if c else 'Set'} (`{prof_label}`, `{currency}`)")
 
                     offers_cog = self.cog.bot.get_cog("OffersCog")
                     # Only on a change: re-seeding the cache would swallow offers published since the last run.
